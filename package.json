@@ -27,9 +27,9 @@
     "test:patch": "node --test scripts/patches/*.test.cjs scripts/patches/*.test.js"
   },
   "dependencies": {
-    "9router": "0.5.104",
-    "@deepseek-ai/dsh": "~0.2.0-rc.2",
-    "home-hosted": "^0.9.7",
-    "omniroute": "^3.8.50"
+    "9router": "0.5.112",
+    "@deepseek-ai/dsh": "~0.2.1-rc.5",
+    "home-hosted": "^0.10.3",
+    "omniroute": "^3.8.52"
   }
 }
