@@ -43,7 +43,10 @@ setup: copy it, back it up, delete it whole.
 
 1. `pnpm install`, then `pnpm run up` and sign in to <http://127.0.0.1:4399> with `hh`.
 2. **Settings → Authentication**: set a real password, and generate an API token if scripts or agents
-   should drive the panel.
+   should drive the panel. Since 0.10 an API token is not a session: clearing the password, switching
+   auth off and restoring an archive that carries `global:secrets` need a signed-in session and answer
+   `403 SESSION_REQUIRED` to a token. The CLI equivalents (`set-password --clear`, `backup restore`)
+   run on the machine and need neither.
 3. Add provider keys at <http://127.0.0.1:4367> (OmniRoute) and <http://127.0.0.1:4397> (9router).
 4. dsh's token URL, from its log:
 
@@ -57,8 +60,9 @@ setup: copy it, back it up, delete it whole.
 
 ## 🗂 State, one workspace per setup
 
-home-hosted 0.7 split its state into **workspaces**: a workspace owns its servers, settings, secrets,
-logs and nanny state, while the listener, auth, TLS, backups and the installed UI stay global.
+home-hosted 0.7 split its state into **workspaces** (0.10 still reads exactly this layout, and refuses
+a pre-0.7 one rather than relocating it): a workspace owns its servers, settings, secrets, logs and
+nanny state, while the listener, auth, TLS, backups and the installed UI stay global.
 
 ```text
 state/.hh/                  # global — settings.json, workspaces.json, .control-secrets.json, .ui/, run.json
@@ -72,15 +76,18 @@ Only the definitions are committed (`settings.json`, `workspaces.json`, and each
 stay out.
 
 ```bash
-pnpm run migrate --dry-run   # print the steps, write nothing
-pnpm run migrate             # ask, then write — a .bak sits beside each rewritten file
+pnpm run migrate --dry-run   # print what would change, write nothing (silent for a stamp-only change)
+pnpm run migrate             # apply — a .bak sits beside each file it actually rewrites
 ```
 
 Each file carries the release that wrote it (`meta.writtenBy`) and its shape (`meta.schema`), and a
 schema-bumping release refuses to start until `migrate` has lifted them — silently running defaults
-that differ from the file is worse than stopping. 0.9 folds the
-`notifications.{telegram,webhooks}` pair into one `destinations` list; this pack sets none, so the
-step is a stamp rewrite.
+that differ from the file is worse than stopping. Schema 2 folds the old
+`notifications.{telegram,webhooks}` pair into one `destinations` list; this pack sets none, so on a
+schema-1 file the step is a stamp rewrite. 0.10 raises no new schema — the only thing `migrate` does
+here is re-stamp `meta.writtenBy`, and it writes no `.bak` for that. `--dry-run` stays silent about a
+stamp-only change by design: it suppresses the one line that would report it, so "nothing was written"
+means "nothing was written", not "nothing would have been".
 
 > [!NOTE]
 > **Why every script passes `--project .`** — `{projectDir}` resolves from `HHOSTED_PROJECT` before it
@@ -133,7 +140,9 @@ Every other field, placeholder and policy: [SERVERS.md](https://github.com/Names
 - **Account-scoped `4xx`** — 0.5.81 gated fallback on "any `4xx` that matched no rule", so a provider
   holding several keys stopped falling back as soon as one key answered a `412` (Fireworks: *account is
   suspended*). The gate is rewritten to the request-scoped allowlist, as upstream
-  [#4378](https://github.com/decolua/9router/pull/4378) does.
+  [#4378](https://github.com/decolua/9router/pull/4378) does. 0.5.112 added a `requestScoped:!0` flag
+  to the same decision object — the combo runner reads it as "try the next model", so the rewrite
+  carries it over while still restoring account rotation.
 - **New keys land last** — the Add API Key modal hardcodes `priority: 1` for both single and bulk
   adds, and the pool is served in ascending priority, so a fresh key was tried *before* the working
   ones. The next free priority (`MAX(priority) + 1`) is derived inside the modal instead.
@@ -154,14 +163,17 @@ Every other field, placeholder and policy: [SERVERS.md](https://github.com/Names
   itself, so it is anchored to a real `9router` package path now.
 
 `pnpm run patch:9router` re-applies them by hand, `pnpm run check:patch` fails if one is missing, and
-`pnpm run test:patch` covers the matchers.
+`pnpm run test:patch` covers the matchers. `check:patch` treats an *unreadable* gate as a failure, not
+a pass: a shape it cannot match is reported by file, so a release that reshapes the bundle cannot
+leave a patch silently unapplied.
 
 > [!NOTE]
-> `9router` is pinned to an exact `0.5.104`: the patches are written against this build. Every release
-> re-minifies the dashboard chunks and renames their locals, so the matchers read the identifiers they
-> need out of a shape-based match (`priority:1,proxyPoolId:`, the one-by-one runner's `queued` seed)
-> instead of quoting them — which is also why the client chunk and its server-rendered twin are both
-> patched now, where 0.5.95 only got the client.
+> `9router` is pinned to an exact `0.5.112`: the patches are written against this build, and the
+> fixtures in `scripts/patches/fixtures/` are its pristine chunks. Every release re-minifies the
+> dashboard chunks and renames their locals, so the matchers read the identifiers they need out of a
+> shape-based match (`priority:1,proxyPoolId:`, the one-by-one runner's `queued` seed) instead of
+> quoting them — which is also why the client chunk and its server-rendered twin are both patched now,
+> where 0.5.95 only got the client.
 > The `4xx` fix is upstream as [#4378](https://github.com/decolua/9router/pull/4378) — still open, so
 > the patch and the pin stay until a release carries it.
 
@@ -171,16 +183,22 @@ Every other field, placeholder and policy: [SERVERS.md](https://github.com/Names
 
 dsh 0.2 preflights every profile bundle against its own version and **disables** one whose
 `@deepseek-ai/dsh*` peer range rejects the runtime — logging `dsh: skipping profile bundle "<name>"`
-and carrying on without it. The profile's `dshmarket` sat at `1.65.1`, whose
-`@deepseek-ai/dsh-settings` peer stops at `^0.1.2-alpha.2`, so the market plugin vanished from the
-UI; `1.66.4`+ accepts `^0.2.0-rc.1`. Update the plugin, not the entry:
+and carrying on without it. A `dshmarket` at `1.65.1` failed that gate (its `@deepseek-ai/dsh-settings`
+peer stopped at `^0.1.2-alpha.2`), so the market plugin vanished from the UI. The gate admits
+prereleases, so the `1.66.4`+ ranges (`^0.2.0-rc.1`) already cover this runtime; the profile now pins
+`^1.73.7`, which names `^0.2.1-rc.1` explicitly. Install the plugin, not the entry — a fresh clone's
+`profiles/web` has no `dshmarket` dependency at all (`data/` is gitignored), so `update` is a silent
+no-op there and only `add` does anything:
 
 ```bash
-DSH_HOME="$PWD/data/.dsh" dsh plugin --profile web update dshmarket
+DSH_HOME="$PWD/data/.dsh" dsh plugin --profile web add dshmarket
 ```
 
+(`update dshmarket` is the right command only on a profile that already depends on it.)
+
 The `dsh` entry needs no change for 0.2: `web`, `--port`, `--host`, `--no-open` and a repeatable
-`--trusted-host` are unchanged, and `sessions/`, `storages/` and `profiles/` are read as-is.
+`--trusted-host` are unchanged, and `sessions/`, `storages/` and `profiles/` are read as-is. `--host`
+now rejects wildcards, which is why this entry binds `local`.
 
 ---
 
