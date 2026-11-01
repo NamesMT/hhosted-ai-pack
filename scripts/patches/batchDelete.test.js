@@ -8,8 +8,8 @@ import { patchBatchDelete, patchProviderRoute } from './batchDelete.js'
 import { balancedEnd } from './providerPage.js'
 
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures')
-const routeOriginal = fs.readFileSync(path.join(FIXTURES, 'providersRoute-0.5.104.js'), 'utf8')
-const pageOriginal = fs.readFileSync(path.join(FIXTURES, 'providerPage-0.5.104.js'), 'utf8')
+const routeOriginal = fs.readFileSync(path.join(FIXTURES, 'providersRoute-0.5.112.js'), 'utf8')
+const pageOriginal = fs.readFileSync(path.join(FIXTURES, 'providerPage-0.5.112.js'), 'utf8')
 
 const routePatched = patchProviderRoute(routeOriginal)
 const pagePatched = patchBatchDelete(pageOriginal, balancedEnd)
@@ -90,16 +90,32 @@ test('the serial loop is what identifies the handler, not a bare onConfirm', () 
   assert.deepEqual(result.missing, ['the serial batch delete loop'])
 })
 
+// 0.5.112 binds the selection to a `$`-suffixed identifier (`e$`). A `\w`-only pattern skipped the
+// handler and reported nothing, so the client chunk kept the serial loop while the server twin was
+// patched — the regression this pins.
+test('rewires a handler whose identifiers end in $', () => {
+  const minified = pageOriginal.replace(/eS/g, 'e$').replace(/eY/g, 'e2')
+  const result = patchBatchDelete(minified, balancedEnd)
+
+  assert.deepEqual(result.missing, [])
+  assert.equal(result.changed, true)
+  assert.ok(result.source.includes('let e=[...e$]'))
+  assert.ok(result.source.includes('body:JSON.stringify({ids:e})'))
+})
+
 // The installed router is patched in place by this very script, so the fixtures carry the builds
 // the version claims; `check:patch` is the gate once the install moves on.
-test('the fixtures are the builds 9router 0.5.104 ships', () => {
+test('the fixtures are the builds 9router 0.5.112 ships', () => {
   const pkg = JSON.parse(
     fs.readFileSync(path.join(process.cwd(), 'node_modules', '9router', 'package.json'), 'utf8'),
   )
 
-  if (pkg.version !== '0.5.104')
+  if (pkg.version !== '0.5.112')
     return
 
+  // 0.5.112 dropped module 3662 from this route's id list; 0.5.104 still carries it. Without a
+  // version-specific fact the guard cannot tell the two builds apart and passes on a stale fixture.
+  assert.ok(routeOriginal.includes('a.ids=[1998,8648]'), 'the route fixture is the 0.5.112 module set')
   // Pristine: the exports table has no DELETE, and the page still has the serial loop.
   assert.ok(routeOriginal.includes('c.d(b,{GET:()=>l,POST:()=>m,dynamic:()=>j})'))
   assert.ok(!routeOriginal.includes('hhDeleteMany'))

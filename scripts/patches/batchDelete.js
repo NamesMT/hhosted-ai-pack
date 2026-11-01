@@ -69,17 +69,23 @@ export function patchProviderRoute(source) {
 }
 
 /**
+ * A minified identifier. `\w` is not enough: the minifier emits `$`-suffixed names (`e$`), which is
+ * exactly the one 0.5.112 binds the selection to. `\b`-style matches elsewhere keep it simple.
+ */
+const NAME = '[\\w$]+'
+
+/**
  * The batch-delete handler, identified by the loop it runs rather than by `onConfirm`, which the
  * page uses for several unrelated confirmations.
  */
-const CLIENT_LOOP_RE = /onConfirm:async\(\)=>\{([^{}]*?)for\(let (\w+) of (\w+)\)try\{\(await fetch\(`\/api\/providers\/\$\{\2\}`,/
+const CLIENT_LOOP_RE = new RegExp(`onConfirm:async\\(\\)=>\\{([^{}]*?)for\\(let (${NAME}) of (${NAME})\\)try\\{\\(await fetch\\(\`\\/api\\/providers\\/\\$\\{\\2\\}\`,`)
 
 /** Reads the identifiers the handler body binds, so the rewrite keeps them. */
 function clientIdentifiers(body) {
-  const clear = /^(\w+)\(null\)/.exec(body)
-  const loop = /let (\w+)=0,(\w+)=\[\.\.\.(\w+)\];for\(let \w+ of \2\)/.exec(body)
-  const filter = /(\w+)\(\w+=>\w+\.filter\(\w+=>!\w+\.includes\(\w+\.id\)\)\)/.exec(body)
-  const clearSelection = /,(\w+)\(\[\]\),/.exec(body)
+  const clear = new RegExp(`^(${NAME})\\(null\\)`).exec(body)
+  const loop = new RegExp(`let (${NAME})=0,(${NAME})=\\[\\.\\.\\.(${NAME})\\];for\\(let ${NAME} of \\2\\)`).exec(body)
+  const filter = new RegExp(`(${NAME})\\(${NAME}=>${NAME}\\.filter\\(${NAME}=>!${NAME}\\.includes\\(${NAME}\\.id\\)\\)\\)`).exec(body)
+  const clearSelection = new RegExp(`,(${NAME})\\(\\[\\]\\),`).exec(body)
   if (clear === null || loop === null || filter === null || clearSelection === null)
     return null
   return { clear: clear[1], ids: loop[2], selected: loop[3], setConnections: filter[1], setSelected: clearSelection[1] }

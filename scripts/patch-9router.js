@@ -19,8 +19,11 @@ import fs from 'node:fs'
  * 3. Account-scoped 4xx: 0.5.81's `checkFallbackError` hands any 4xx that matched no rule straight
  *    back to the client, so a provider holding several keys stops falling back the moment one key
  *    answers a 412 (Fireworks: "account is suspended"). The gate ships minified; it is rewritten to
- *    the request-scoped allowlist (400/405/406/413/414/415/422) that upstream's fix uses. A release
- *    whose gate is already that allowlist matches nothing and is left alone.
+ *    the request-scoped allowlist (400/405/406/413/414/415/422) that upstream's fix uses. 0.5.112
+ *    added `requestScoped:!0` to the gate's decision object — the combo runner reads it as "try the
+ *    next model in the combo", so the rewrite keeps it; account rotation only reads `shouldFallback`.
+ *    A gate already in the allowlist form matches nothing and is left alone; one that matches
+ *    neither shape is reported, never counted as fixed.
  *
  * 4. Batch delete (`scripts/patches/batchDelete.js`): the dashboard's "Delete Selected" awaited one
  *    `DELETE /api/providers/:id` per key, and each one is a round trip plus a pool renumber inside
@@ -274,6 +277,7 @@ const pending = []
 const aliasFiles = []
 const patternFiles = []
 const guardFiles = []
+const guardUnknown = []
 const unpatched = []
 const providerPageFiles = []
 const providerPageProblems = []
@@ -285,6 +289,7 @@ let capabilityFiles = 0
 let patternTables = 0
 let fallbackModuleFiles = 0
 let guardOccurrences = 0
+let guardApplied = 0
 let occurrences = 0
 
 for (const file of files) {
@@ -320,11 +325,16 @@ for (const file of files) {
   if (original.includes('shouldFallback:!1')) {
     fallbackModuleFiles++
     const guard = patchFallbackGuard(source)
+    guardApplied += guard.applied
     if (guard.changed) {
       guardOccurrences += guard.count
       source = guard.source
       guardFiles.push(path.relative(routerDir, file))
     }
+    // The gate is present in a shape the matcher cannot read. Silence is what let 0.5.112 ship an
+    // unpatched gate behind a green `--check`, so an unreadable copy is named rather than counted out.
+    if (guard.unknown > 0)
+      guardUnknown.push(`${path.relative(routerDir, file)} (${guard.unknown} gate(s))`)
   }
 
   // Provider detail page: new keys land last, Select Errors, and the async test run.
@@ -354,6 +364,12 @@ for (const file of files) {
     else if (batch.missing.length === 0) {
       // Already rewired on an earlier run; `--check` reads this as satisfied.
       batchDeleteFiles.push(path.relative(routerDir, file))
+    }
+    // Only the provider detail page carries the connection loop; `Delete Selected` also labels the
+    // combos bulk action, which this matcher leaves alone. A miss on the detail page itself is a
+    // silent regression (0.5.112 hit one), so it is recorded rather than swallowed.
+    else if (original.includes('Test Connection One-by-One')) {
+      batchDeleteProblems.push(`${path.relative(routerDir, file)} (${batch.missing.join(', ')})`)
     }
   }
 
@@ -422,6 +438,17 @@ if (checkOnly) {
     console.error(`[patch:9router] account-scoped 4xx still breaks the fallback in ${guardFiles.length} file(s):`)
     for (const file of guardFiles) console.error(`  - ${file}`)
   }
+  // A green `--check` has to mean the gate was *read as fixed*, not merely "nothing matched": the
+  // 0.5.112 shape defeated the old matcher and still printed ok, which is how it shipped unpatched.
+  if (guardUnknown.length > 0) {
+    failed = true
+    console.error(`[patch:9router] account fallback: cannot tell whether the gate is fixed — unreadable in ${guardUnknown.length} file(s):`)
+    for (const file of guardUnknown) console.error(`  - ${file}`)
+  }
+  if (guardApplied === 0) {
+    failed = true
+    console.error('[patch:9router] account fallback: no gate was rewritten and none reads as the request-scoped allowlist — 9router layout changed.')
+  }
   if (providerPagePatched === 0) {
     failed = true
     console.error('[patch:9router] provider page not patched — 9router layout changed.')
@@ -431,7 +458,7 @@ if (checkOnly) {
     failed = true
     console.error('[patch:9router] no account-fallback module in the bundle — 9router layout changed.')
   }
-  if (batchDeleteFiles.length === 0) {
+  if (batchDeleteFiles.length === 0 || batchDeleteProblems.length > 0) {
     failed = true
     console.error('[patch:9router] batch delete still walks the selection one key at a time.')
     for (const file of batchDeleteProblems) console.error(`  - ${file}`)
@@ -452,9 +479,7 @@ if (checkOnly) {
     console.error('[patch:9router] run `pnpm run patch:9router` to apply')
     process.exit(1)
   }
-  const fallback = guardFiles.length === 0 && fallbackModuleFiles > 0
-    ? `account fallback in ${fallbackModuleFiles} file(s)`
-    : `account fallback patched in ${guardFiles.length} file(s)`
+  const fallback = `account fallback allowlist in ${guardApplied} gate(s) across ${fallbackModuleFiles} file(s)`
   console.log(`[patch:9router] ok — ${capabilityFiles} capability file(s), the vision caps pattern list, ${fallback}, the provider page (keys last, Select Errors, async test), batch delete and the process-safety patch are in place`)
   process.exit(0)
 }
@@ -470,13 +495,17 @@ if (safety.problems.length > 0)
   console.error(`[patch:9router] process safety: ${safety.problems.join('; ')}`)
 if (batchRoute.problems.length > 0)
   console.error(`[patch:9router] batch delete route: ${batchRoute.problems.join('; ')}`)
+if (batchDeleteProblems.length > 0)
+  console.error(`[patch:9router] batch delete not rewired in: ${batchDeleteProblems.join(', ')}`)
+if (guardUnknown.length > 0)
+  console.error(`[patch:9router] account fallback: gate not readable in ${guardUnknown.join(', ')} — inspect by hand`)
 
 console.log(
   `[patch:9router] ${occurrences} alias occurrence(s) in ${aliasFiles.length} file(s); `
   + `${capabilityFiles} capability file(s) verified ("${from}" -> "${to}"); `
   + `vision caps pattern added in ${patternFiles.length} file(s); `
-  + `account fallback: ${guardOccurrences} guard(s) in ${guardFiles.length} file(s) `
-  + `of ${fallbackModuleFiles} carrying the module; `
+  + `account fallback: ${guardOccurrences} guard(s) rewritten in ${guardFiles.length} file(s), `
+  + `${guardApplied} allowlist gate(s) now in place of ${fallbackModuleFiles} carrying the module; `
   + `provider page: ${providerPageFiles.length} file(s) written `
   + `(${providerPageProblems.length} copy/copies skipped); `
   + `batch delete: ${batchDeleteFiles.length} chunk(s) rewired, `
