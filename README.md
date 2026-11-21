@@ -174,6 +174,20 @@ Every other field, placeholder and policy: [SERVERS.md](https://github.com/Names
   the new `DELETE`. `resolveDbModuleId` now finds the accessor by its shape (it memoises the SQLite
   adapter on `global._dbAdapter` and exports it as `c`), and `check:patch` fails if the id a patched
   route carries is not defined in this build.
+- **Reasoning injection into providers that reject it** — 9router rewrites a request in two passes.
+  The **drop** pass removes `reasoning_content` from every assistant message for providers that
+  refuse it; Mistral, Groq and Cerebras all declare exactly that rule in `dropMessageFields`. The
+  **inject** pass runs *afterwards* and re-adds `reasoning_content: " "` to any assistant message
+  that lacks one, whenever the **model name** matches `/deepseek/i` — whichever provider serves it.
+  So `mistral/deepseek-v4-1-flash-1017` has the field removed and then put straight back, and Mistral
+  answers `422 extra_forbidden loc:["body","messages",N,"assistant","reasoning_content"]`. Turn one is
+  a single user message, so there is no assistant message to poison and it always answers 200 — the
+  breakage only shows from the second turn, which is why a one-message smoke test says nothing.
+  The injector is guarded to return the body untouched for any provider whose own rule drops the
+  field. The provider list is **read out of the bundle's drop table**, so a release that adds or
+  removes one keeps working instead of guarding a stale set — the same reason the DB module id is
+  derived rather than pinned. Real DeepSeek is unaffected: its provider declares `reasoningInject`
+  and no drop rule, so it still receives the field it wants.
 - **Process safety** from [9router#4294](https://github.com/decolua/9router/pull/4294)
   ([#4295](https://github.com/decolua/9router/issues/4295)): `killProcessOnPort()` killed the first
   pid `lsof` returned — clients included — and the panel health-checks that port, so restarting the
