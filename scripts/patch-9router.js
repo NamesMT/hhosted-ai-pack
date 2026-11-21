@@ -55,6 +55,7 @@ import { fileURLToPath } from 'node:url'
 import { patchFallbackGuard } from './patches/fallbackGuard.js'
 import { declaresModule, patchBatchDelete, patchProviderRoute, resolveDbModuleId } from './patches/batchDelete.js'
 import { balancedEnd, patchProviderPage } from './patches/providerPage.js'
+import { patchReasoningInject, reasoningDroppers } from './patches/reasoningInject.js'
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
 
@@ -314,7 +315,16 @@ const providerPageProblems = []
 const batchDeleteFiles = []
 const batchDeleteProblems = []
 const batchRouteFiles = []
+const reasoningFiles = []
+const reasoningProblems = []
+let reasoningApplied = 0
 let providerPagePatched = 0
+
+// The dropper set is read from the whole bundle *before* anything is rewritten: the injector and the
+// drop table it must respect need not live in the same chunk, so one pass cannot supply both.
+const allSources = files.map(file => fs.readFileSync(file, 'utf8'))
+const reasoningDropperIds = [...new Set(allSources.flatMap(source => reasoningDroppers(source)))]
+const reasoningInjectorFound = allSources.some(source => source.includes('reasoningInject') && source.includes('reasoning_content:" "'))
 let capabilityFiles = 0
 let patternTables = 0
 let fallbackModuleFiles = 0
@@ -401,6 +411,21 @@ for (const file of files) {
     else if (original.includes('Test Connection One-by-One')) {
       batchDeleteProblems.push(`${path.relative(routerDir, file)} (${batch.missing.join(', ')})`)
     }
+  }
+
+  // Reasoning injection: a provider that drops `reasoning_content` on its own rule must not have it
+  // put back. This is the one that answers Mistral's 422 on the second turn of a tool-free chat.
+  if (original.includes('reasoningInject') && original.includes('reasoning_content:" "')) {
+    const reasoning = patchReasoningInject(source, reasoningDropperIds)
+    if (reasoning.missing.length > 0)
+      reasoningProblems.push(`${path.relative(routerDir, file)} (${reasoning.missing.join(', ')})`)
+    else if (reasoning.changed) {
+      source = reasoning.source
+      reasoningApplied++
+      reasoningFiles.push(path.relative(routerDir, file))
+    }
+    else if (reasoning.applied)
+      reasoningApplied++
   }
 
   if (source !== original)
@@ -553,12 +578,31 @@ if (checkOnly) {
     failed = true
     console.error(`[patch:9router] process safety missing in: ${safety.writes.map(entry => path.relative(routerDir, entry.file)).join(', ')}`)
   }
+  // A release that moves the injector, or the drop table it must respect, silently restores the
+  // Mistral 422. Both counts are reported so a miss is a failure rather than a quiet no-op.
+  if (reasoningProblems.length > 0) {
+    failed = true
+    console.error('[patch:9router] reasoning inject: ')
+    for (const problem of reasoningProblems) console.error(`  - ${problem}`)
+  }
+  if (reasoningDropperIds.length === 0) {
+    failed = true
+    console.error('[patch:9router] reasoning inject: no provider declares a reasoning_content drop rule — 9router reshaped the drop table.')
+  }
+  if (!reasoningInjectorFound) {
+    failed = true
+    console.error('[patch:9router] reasoning inject: no injector found — 9router layout changed.')
+  }
+  if (reasoningApplied !== 1) {
+    failed = true
+    console.error(`[patch:9router] reasoning inject: guarded in ${reasoningApplied} file(s), expected exactly 1`)
+  }
   if (failed) {
     console.error('[patch:9router] run `pnpm run patch:9router` to apply')
     process.exit(1)
   }
   const fallback = `account fallback allowlist in ${guardApplied} gate(s) across ${fallbackModuleFiles} file(s)`
-  console.log(`[patch:9router] ok — ${capabilityFiles} capability file(s), the vision caps pattern list, ${fallback}, the provider page (keys last, Select Errors, async test), batch delete and the process-safety patch are in place`)
+  console.log(`[patch:9router] ok — ${capabilityFiles} capability file(s), the vision caps pattern list, ${fallback}, the provider page (keys last, Select Errors, async test), batch delete, the reasoning-inject guard (${reasoningDropperIds.join(', ')}) and the process-safety patch are in place`)
   process.exit(0)
 }
 
@@ -581,6 +625,8 @@ if (batchDeleteProblems.length > 0)
   console.error(`[patch:9router] batch delete not rewired in: ${batchDeleteProblems.join(', ')}`)
 if (guardUnknown.length > 0)
   console.error(`[patch:9router] account fallback: gate not readable in ${guardUnknown.join(', ')} — inspect by hand`)
+if (reasoningProblems.length > 0)
+  console.error(`[patch:9router] reasoning inject not applied in: ${reasoningProblems.join(', ')}`)
 
 console.log(
   `[patch:9router] ${occurrences} alias occurrence(s) in ${aliasFiles.length} file(s); `
@@ -592,5 +638,6 @@ console.log(
   + `(${providerPageProblems.length} copy/copies skipped); `
   + `batch delete: ${batchDeleteFiles.length} chunk(s) rewired, `
   + `${batchRoute.write !== null ? 'the DELETE route written' : 'the DELETE route already present'}; `
+  + `reasoning inject: ${reasoningFiles.length} injector(s) guarded against ${reasoningDropperIds.length} drop rule(s) (${reasoningDropperIds.join(', ')}); `
   + `process safety: ${safety.writes.length} file(s) written`,
 )
