@@ -31,6 +31,12 @@ import fs from 'node:fs'
  *    `DELETE` taking `{ ids }` that deletes the set in one transaction and renumbers each touched
  *    provider once, and the button posts that instead.
  *
+ *    The handler needs the store's own DB handle, so the injected `require` has to name the module
+ *    the bundle defines. That id is **derived** (`resolveDbModuleId`), never pinned: pinning it to
+ *    the `36366` of 0.5.104 made every release from 0.5.112 onward require a module that does not
+ *    exist, which took the *whole* route module down — `GET /api/providers` answered 500, not just
+ *    the new `DELETE`. A require whose id is missing resolves to `undefined` and throws on load.
+ *
  * 5. Process safety (`scripts/patches/processScan.cjs`): the CLI kills processes it should not.
  *    Its stale-process sweep takes a pid from the second whitespace token of a matched `ps` line,
  *    and `killProcessOnPort()` runs `lsof -ti:<port>` — which lists *clients* as well as
@@ -47,7 +53,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { patchFallbackGuard } from './patches/fallbackGuard.js'
-import { patchBatchDelete, patchProviderRoute } from './patches/batchDelete.js'
+import { declaresModule, patchBatchDelete, patchProviderRoute, resolveDbModuleId } from './patches/batchDelete.js'
 import { balancedEnd, patchProviderPage } from './patches/providerPage.js'
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
@@ -192,13 +198,32 @@ const PORT_OLD = `          const pidOutput = execSync(\`lsof -ti:\${port}\`, {
             pid = pidOutput.split('\\n')[0];
             execSync(\`kill -9 \${pid} 2>/dev/null\`, { stdio: 'ignore', timeout: 3000 });
           }`
-const PORT_WAIT = '      // Wait for port to be released\n      setTimeout(() => resolve(), 500);'
+/**
+ * Where the port-release wait starts, per release.
+ *
+ * 0.5.112 waited a flat 500 ms after killing whatever `lsof` returned. 0.5.119 replaced that with a
+ * bounded poll and made the wait conditional on something having been killed:
+ *
+ * ```js
+ * // Wait for the port only when something was killed; return once it is free.
+ * if (pid) waitForPortFree(port, { timeoutMs: PORT_RELEASE_WAIT_MS }).then(() => resolve());
+ * else resolve();
+ * ```
+ *
+ * The occupant check has to run *before* either, because it is what decides whether a kill happens
+ * at all. Both shapes are accepted; neither matching is reported, not guessed.
+ */
+const PORT_WAITS = [
+  '      // Wait for port to be released\n      setTimeout(() => resolve(), 500);',
+  '      // Wait for the port only when something was killed; return once it is free.',
+]
 
 /** Rewrites the CLI's two kill paths. Returns `{ source, changed, problems }`. */
 function patchCli(source) {
   if (source.includes('processScan'))
     return { source, changed: false, problems: [] }
 
+  const portWait = PORT_WAITS.find(anchor => source.includes(anchor))
   const problems = []
   for (const [anchor, label] of [
     [REQUIRE_ANCHOR, 'the trayRuntime require line'],
@@ -206,11 +231,12 @@ function patchCli(source) {
     [SWEEP_KILL, 'the sweep kill loop'],
     [SWEEP_LOOP, 'the sweep kill statement'],
     [PORT_OLD, 'the port-holder kill'],
-    [PORT_WAIT, 'the port wait'],
   ]) {
     if (!source.includes(anchor))
       problems.push(`${label} moved`)
   }
+  if (portWait === undefined)
+    problems.push('the port wait moved')
   if (problems.length > 0)
     return { source, changed: false, problems }
 
@@ -238,7 +264,11 @@ function patchCli(source) {
             stdio: ['pipe', 'pipe', 'ignore']
           }).trim();
           if (pidOutput) pid = Number(pidOutput.split('\\n')[0]);`)
-  out = out.replace(PORT_WAIT, `      const occupant = portOccupantToKill(pid);
+  // The occupant check runs *before* the wait, and it owns `pid` from here on: 0.5.119 only waits
+  // when something was killed, so a process we refused to touch has to leave `pid` falsy or the
+  // panel pays a needless port-release poll on every start.
+  out = out.replace(portWait, `      const occupant = portOccupantToKill(pid);
+      pid = occupant.pid;
       if (occupant.reason === "own-process-tree") {
         console.warn(\`[port \${port}] is held by pid \${pid}, part of our own process tree — leaving it alone\`);
       } else if (occupant.pid !== null && platform === "win32") {
@@ -247,7 +277,7 @@ function patchCli(source) {
         execSync(\`kill -9 \${occupant.pid} 2>/dev/null\`, { stdio: 'ignore', timeout: 3000 });
       }
 
-${PORT_WAIT}`)
+${portWait}`)
 
   if (!out.includes('killAppPids(pids)') || !out.includes('portOccupantToKill(pid)'))
     return { source, changed: false, problems: ['the rewrite did not apply cleanly'] }
@@ -384,17 +414,65 @@ if (capabilityFiles === 0 && patternTables === 0) {
 
 // ---- 2. batch delete, server side ------------------------------------------
 const routeFile = path.join(routerDir, ...PROVIDERS_ROUTE)
-const batchRoute = { problems: [], write: null }
+const batchRoute = { problems: [], write: null, repaired: [] }
+
+/**
+ * The chunk files a route module pulls in, from its own `b.X(0,[ids],…)` registration.
+ *
+ * The DB accessor lives in one of these; the route file itself never defines it. Reading the whole
+ * bundle instead would be hundreds of megabytes for a list of ids that is written down in the file.
+ */
+function routeChunks(source) {
+  const group = /b\.X\(0,\[([^\]]+)\]/.exec(source)
+  if (group === null)
+    return []
+  return group[1]
+    .split(',')
+    .map(id => path.join(routerDir, 'app', '.next-cli-build', 'server', 'chunks', `${id.trim()}.js`))
+    .filter(file => fs.existsSync(file))
+    .map(file => fs.readFileSync(file, 'utf8'))
+}
+
+/** The db module id a patched route already requires, or null. */
+const PATCHED_DB_RE = /var hhDb=c\((\d+)\)/
 
 if (!fs.existsSync(routeFile))
   batchRoute.problems.push(`${PROVIDERS_ROUTE.join('/')} not found — 9router layout changed`)
 else {
-  const patched = patchProviderRoute(fs.readFileSync(routeFile, 'utf8'))
-  batchRoute.problems.push(...patched.missing.map(missing => `the providers route: ${missing}`))
-  if (patched.changed)
-    batchRoute.write = { file: routeFile, content: patched.source }
-  else if (patched.missing.length === 0)
-    batchRouteFiles.push(path.relative(routerDir, routeFile))
+  const routeSource = fs.readFileSync(routeFile, 'utf8')
+  const chunks = routeChunks(routeSource)
+  const chunkDeclares = id => chunks.some(chunk => declaresModule(chunk, id))
+
+  // A patched route carries an id already, and whether *that* id exists is a separate question from
+  // whether one can be derived now — so it is asked unconditionally. This is the check whose absence
+  // let a stale `36366` ship: the route resolved fine, `--check` saw a complete patch, and the
+  // installed bundle had no such module, so the whole route module threw on load and even `GET`
+  // answered 500. `patchProviderRoute` re-points it when one can be derived; only an unrepaired
+  // stale id is a problem.
+  const carried = PATCHED_DB_RE.exec(routeSource)
+  const staleId = carried !== null && !chunkDeclares(carried[1]) ? carried[1] : null
+
+  const resolved = resolveDbModuleId(routeSource, chunks)
+
+  if (resolved.id === undefined) {
+    if (staleId !== null)
+      batchRoute.problems.push(`the providers route requires module ${staleId}, which this bundle does not define — and no replacement could be derived`)
+    else if (carried === null)
+      batchRoute.problems.push(`the providers route: ${resolved.reason}`)
+  }
+  else {
+    // `patchProviderRoute` also repairs a patched route whose carried id no longer exists, so the
+    // derived id is handed over in both cases.
+    const patched = patchProviderRoute(routeSource, { dbModuleId: resolved.id })
+    batchRoute.problems.push(...patched.missing.map(missing => `the providers route: ${missing}`))
+    if (patched.changed) {
+      batchRoute.write = { file: routeFile, content: patched.source, dbModuleId: resolved.id }
+      if (patched.repairedFrom !== undefined)
+        batchRoute.repaired.push({ from: patched.repairedFrom, to: resolved.id })
+    }
+    else if (patched.missing.length === 0)
+      batchRouteFiles.push(`${path.relative(routerDir, routeFile)} (DB accessor module ${resolved.id})`)
+  }
 }
 
 // ---- 3. process safety ----------------------------------------------------
@@ -495,6 +573,10 @@ if (safety.problems.length > 0)
   console.error(`[patch:9router] process safety: ${safety.problems.join('; ')}`)
 if (batchRoute.problems.length > 0)
   console.error(`[patch:9router] batch delete route: ${batchRoute.problems.join('; ')}`)
+// A repair is worth saying out loud even though it succeeded: it means the route a previous run
+// wrote pointed at a module this build does not define, and nothing would have worked.
+for (const repaired of batchRoute.repaired)
+  console.log(`[patch:9router] the providers route required module ${repaired.from}, which this bundle does not define — re-pointed at ${repaired.to}`)
 if (batchDeleteProblems.length > 0)
   console.error(`[patch:9router] batch delete not rewired in: ${batchDeleteProblems.join(', ')}`)
 if (guardUnknown.length > 0)

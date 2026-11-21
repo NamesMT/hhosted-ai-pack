@@ -4,14 +4,18 @@ import path from 'node:path'
 import process from 'node:process'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { patchBatchDelete, patchProviderRoute } from './batchDelete.js'
+import { declaresModule, patchBatchDelete, patchProviderRoute, resolveDbModuleId } from './batchDelete.js'
 import { balancedEnd } from './providerPage.js'
 
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures')
-const routeOriginal = fs.readFileSync(path.join(FIXTURES, 'providersRoute-0.5.112.js'), 'utf8')
-const pageOriginal = fs.readFileSync(path.join(FIXTURES, 'providerPage-0.5.112.js'), 'utf8')
+const routeOriginal = fs.readFileSync(path.join(FIXTURES, 'providersRoute-0.5.119.js'), 'utf8')
+const pageOriginal = fs.readFileSync(path.join(FIXTURES, 'providerPage-0.5.119.js'), 'utf8')
+// The chunk the route pulls in, which is where the DB accessor lives. The id is not written down
+// anywhere on purpose: it is renumbered by every release, which is what broke this patch before.
+const chunk9100 = fs.readFileSync(path.join(FIXTURES, 'chunks9100-0.5.119.js'), 'utf8')
 
-const routePatched = patchProviderRoute(routeOriginal)
+const db = resolveDbModuleId(routeOriginal, [chunk9100])
+const routePatched = patchProviderRoute(routeOriginal, { dbModuleId: db.id })
 const pagePatched = patchBatchDelete(pageOriginal, balancedEnd)
 
 test('exports a DELETE handler on the providers route', () => {
@@ -20,8 +24,8 @@ test('exports a DELETE handler on the providers route', () => {
   assert.ok(routePatched.source.includes('DELETE:()=>hhDeleteMany'))
   // GET and POST keep their own exports, so a single delete still resolves.
   assert.ok(/c\.d\(b,\{GET:\(\)=>\w+,POST:\(\)=>\w+,DELETE:\(\)=>hhDeleteMany,dynamic:/.test(routePatched.source))
-  // The DB adapter is pulled from the module the store itself uses.
-  assert.ok(routePatched.source.includes('var hhDb=c(36366)'))
+  // The DB adapter is pulled from the module the store itself uses — derived, never pinned.
+  assert.ok(routePatched.source.includes(`var hhDb=c(${db.id})`))
 })
 
 test('the DELETE handler deletes in one transaction and renumbers once per provider', () => {
@@ -40,10 +44,30 @@ test('the DELETE handler deletes in one transaction and renumbers once per provi
 
 test('the rewritten route still parses and is a no-op on a second run', () => {
   assert.doesNotThrow(() => new Function(routePatched.source))
-  const twice = patchProviderRoute(routePatched.source)
+  const twice = patchProviderRoute(routePatched.source, { dbModuleId: db.id })
 
   assert.equal(twice.changed, false)
   assert.equal(twice.source, routePatched.source)
+})
+
+// A patched route that points at a module the bundle does not define is worse than an unpatched one:
+// `c(<missing>)` is `undefined`, so the whole module throws on load and even `GET` answers 500. That
+// is exactly what the pinned `36366` did from 0.5.112 on, so re-running the patch has to heal it.
+test('re-points a patched route whose DB module no longer exists', () => {
+  const stale = routePatched.source.replace(`var hhDb=c(${db.id})`, 'var hhDb=c(36366)')
+  const healed = patchProviderRoute(stale, { dbModuleId: db.id })
+
+  assert.equal(healed.changed, true)
+  assert.equal(healed.repairedFrom, '36366')
+  assert.ok(healed.source.includes(`var hhDb=c(${db.id})`))
+  assert.ok(!healed.source.includes('c(36366)'))
+  // Repairing the id must not disturb the handler around it: only the number differs.
+  assert.equal(
+    healed.source.length - stale.length,
+    String(db.id).length - '36366'.length,
+  )
+  // And it settles: a further run is a no-op.
+  assert.equal(patchProviderRoute(healed.source, { dbModuleId: db.id }).changed, false)
 })
 
 test('reports a moved anchor on the route instead of half-patching', () => {
@@ -90,11 +114,23 @@ test('the serial loop is what identifies the handler, not a bare onConfirm', () 
   assert.deepEqual(result.missing, ['the serial batch delete loop'])
 })
 
-// 0.5.112 binds the selection to a `$`-suffixed identifier (`e$`). A `\w`-only pattern skipped the
-// handler and reported nothing, so the client chunk kept the serial loop while the server twin was
-// patched — the regression this pins.
+// The minifier emits `$`-suffixed locals. A `\w`-only pattern skipped such a handler and reported
+// nothing, so the client chunk kept the serial loop while the server twin was patched — the
+// regression this pins. The identifier is read out of the fixture rather than written down, because
+// the name changes at every re-minification.
 test('rewires a handler whose identifiers end in $', () => {
-  const minified = pageOriginal.replace(/eS/g, 'e$').replace(/eY/g, 'e2')
+  // The names are single letters after minification, so a whole-file rename would rewrite unrelated
+  // locals. Only the handler's own body is rewritten, where the rename is consistent by definition.
+  // The list the handler spreads into its working copy is the identifier 0.5.112 happened to name
+  // `e$` — exactly what a `\w`-only pattern could not read.
+  const loop = /let \w+=0,\w+=\[\.\.\.(\w+)\];for\(let \w+ of/.exec(pageOriginal)
+  const selection = loop[1]
+  const handlerStart = pageOriginal.lastIndexOf('onConfirm:async()=>{', loop.index)
+  const handlerEnd = balancedEnd(pageOriginal, handlerStart + 'onConfirm:async()=>'.length)
+  const body = pageOriginal.slice(handlerStart, handlerEnd)
+  const renamed = body.replaceAll(new RegExp(`(?<![\\w$])${selection}(?![\\w$])`, 'g'), 'e$')
+  assert.notEqual(renamed, body, 'the selection identifier has to appear in the handler')
+  const minified = pageOriginal.slice(0, handlerStart) + renamed + pageOriginal.slice(handlerEnd)
   const result = patchBatchDelete(minified, balancedEnd)
 
   assert.deepEqual(result.missing, [])
@@ -103,19 +139,67 @@ test('rewires a handler whose identifiers end in $', () => {
   assert.ok(result.source.includes('body:JSON.stringify({ids:e})'))
 })
 
+// The DB accessor's module id is derived, because a pinned one is a bug waiting for a renumber.
+//
+// This is the regression that shipped: the id was pinned to `36366`, which is what 0.5.104 numbered
+// the store. 0.5.112 moved it to `5684`, and every release after that required a module the bundle
+// does not define. Webpack resolved it to `undefined`, so the *whole* route module threw on load —
+// `GET /api/providers` answered 500, far beyond the batch delete the patch was for.
+test('derives the DB accessor id from the bundle instead of pinning it', () => {
+  // The real id for this build, found by shape: the module that memoises on global._dbAdapter and
+  // exports it as `c`.
+  assert.equal(db.id, '5684', 'the 0.5.119 DB accessor module')
+  assert.equal(db.reason, undefined)
+
+  // It is reachable from the chunk the route itself registers, not guessed from the whole bundle.
+  assert.ok(/b\.X\(0,\[2970,1813,9100,866,6070,869\]/.test(routeOriginal), 'the route fixture is the 0.5.119 chunk set')
+  assert.ok(chunk9100.includes(`${db.id}:(a,b,c)=>{`), 'the accessor module is defined in chunk 9100')
+  assert.ok(chunk9100.includes('global._dbAdapter'), 'the accessor is identified by what it memoises')
+
+  // The store module the handler reuses is in there too, and reaches the accessor by that same id.
+  assert.ok(chunk9100.includes('deleteProviderConnection:()=>'), 'the store module is in the chunk')
+})
+
+test('refuses to patch when the DB accessor cannot be resolved', () => {
+  // A bundle whose accessor no longer memoises is unreadable, and guessing is how the pinned id
+  // broke GET. The patcher has to say so instead.
+  const stripped = chunk9100.replaceAll('global._dbAdapter', 'global._somethingElse')
+  const unresolved = resolveDbModuleId(routeOriginal, [stripped])
+
+  assert.equal(unresolved.id, undefined)
+  assert.match(unresolved.reason, /no module memoising global\._dbAdapter/)
+
+  const result = patchProviderRoute(routeOriginal, { dbModuleId: unresolved.id })
+
+  assert.equal(result.changed, false)
+  assert.deepEqual(result.missing, ['the DB accessor module id'])
+})
+
+test('the module the patched route requires is one the bundle defines', () => {
+  // The specific failure: `var hhDb=c(36366)` resolved to undefined and took the whole module down,
+  // so `GET` answered 500 too. Modules live across the route's own chunk group, so the check is the
+  // accessor's chunk — the one `routeChunks` reads — not every require in the file.
+  const required = [...routePatched.source.matchAll(/=c\((\d+)\)/g)].map(m => m[1])
+  assert.ok(required.includes(db.id), 'the accessor is actually required')
+  assert.ok(
+    declaresModule(chunk9100, db.id),
+    `module ${db.id} is required by the patched route but not defined in its chunk`,
+  )
+})
+
 // The installed router is patched in place by this very script, so the fixtures carry the builds
 // the version claims; `check:patch` is the gate once the install moves on.
-test('the fixtures are the builds 9router 0.5.112 ships', () => {
+test('the fixtures are the builds 9router 0.5.119 ships', () => {
   const pkg = JSON.parse(
     fs.readFileSync(path.join(process.cwd(), 'node_modules', '9router', 'package.json'), 'utf8'),
   )
 
-  if (pkg.version !== '0.5.112')
+  if (pkg.version !== '0.5.119')
     return
 
-  // 0.5.112 dropped module 3662 from this route's id list; 0.5.104 still carries it. Without a
-  // version-specific fact the guard cannot tell the two builds apart and passes on a stale fixture.
-  assert.ok(routeOriginal.includes('a.ids=[1998,8648]'), 'the route fixture is the 0.5.112 module set')
+  // 0.5.119 swapped chunk 8499 for 866 in this route's group. Without a version-specific fact the
+  // guard cannot tell the builds apart and passes on a stale fixture.
+  assert.ok(routeOriginal.includes('b.X(0,[2970,1813,9100,866,6070,869]'), 'the route fixture is the 0.5.119 chunk set')
   // Pristine: the exports table has no DELETE, and the page still has the serial loop.
   assert.ok(routeOriginal.includes('c.d(b,{GET:()=>l,POST:()=>m,dynamic:()=>j})'))
   assert.ok(!routeOriginal.includes('hhDeleteMany'))

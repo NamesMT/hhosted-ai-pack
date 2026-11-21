@@ -6,11 +6,11 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { ASYNC_TEST_CONCURRENCY, balancedEnd, jsxElementEnd, patchProviderPage, REWRITE_NAMES } from './providerPage.js'
 
-// The provider detail chunk exactly as 9router 0.5.112 ships it.
+// The provider detail chunk exactly as 9router 0.5.119 ships it.
 const FIXTURE = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   'fixtures',
-  'providerPage-0.5.112.js',
+  'providerPage-0.5.119.js',
 )
 const original = fs.readFileSync(FIXTURE, 'utf8')
 const patched = patchProviderPage(original)
@@ -172,17 +172,18 @@ test('the async runner pool drains every connection and honours Stop', async () 
 // The installed router is patched in place by this very script, so the fixture cannot be compared
 // byte-for-byte against it after a run. What matters is that the fixture is the build the version
 // claims, and that its anchors are the ones the patch consumes — the run above proves the latter.
-test('the fixture is the build 9router 0.5.112 ships', () => {
+test('the fixture is the build 9router 0.5.119 ships', () => {
   const pkg = JSON.parse(
     fs.readFileSync(path.join(process.cwd(), 'node_modules', '9router', 'package.json'), 'utf8'),
   )
 
-  if (pkg.version !== '0.5.112')
+  if (pkg.version !== '0.5.119')
     return // the installed router has moved on; `check:patch` is the gate there
 
-  // 0.5.112 re-minified the page and its first module id changed from 69929; the anchors alone are
-  // identical across the two builds, so only this pins which one the fixture is.
-  assert.ok(original.includes('push([[2134],{5539:'), 'the fixture is the 0.5.112 chunk')
+  // Every re-minification renames the component module (`46584` in 0.5.112, `44983` here) and
+  // re-hashes the chunk file name; the anchors alone are identical across the two builds, so only
+  // this pins which one the fixture is.
+  assert.ok(original.includes('}},44983:(e,t,s)=>{'), 'the fixture is the 0.5.119 chunk')
   assert.ok(original.includes('Test Connection One-by-One'))
   assert.ok(!original.includes('Test Connections Async'))
   assert.ok(!original.includes('Select Errors'))
