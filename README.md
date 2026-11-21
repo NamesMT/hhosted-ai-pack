@@ -28,7 +28,9 @@ pnpm run up     # panel + all three servers, detached
 `pnpm run stop <id>` move one server on its own.
 
 > [!NOTE]
-> The panel boots with the password `hh` — change it under **Settings → Authentication**.
+> A new home gets a **random first-run password**, printed by `pnpm run up` and shown by `status`
+> until you change it (the shared `hh` of 0.11 and earlier is gone). Change it under
+> **Global settings → Authentication**.
 > Both gateways bind to `lan`: OmniRoute's `/v1` answers `401` without a key and its dashboard is
 > login-gated, but set an admin password and an API key before trusting the network you are on.
 
@@ -41,12 +43,15 @@ setup: copy it, back it up, delete it whole.
 
 ## 🚀 First run
 
-1. `pnpm install`, then `pnpm run up` and sign in to <http://127.0.0.1:4399> with `hh`.
-2. **Settings → Authentication**: set a real password, and generate an API token if scripts or agents
-   should drive the panel. Since 0.10 an API token is not a session: clearing the password, switching
-   auth off and restoring an archive that carries `global:secrets` need a signed-in session and answer
+1. `pnpm install`, then `pnpm run up` — it prints the first-run password; `pnpm run status` shows it
+   again until you replace it. Sign in at <http://127.0.0.1:4399>.
+2. **Global settings → Authentication**: set a real password, and generate an API token if scripts or agents
+   should drive the panel. A token is not a session: clearing the password, switching auth off and
+   restoring an archive that carries `global:secrets` need a signed-in session and answer
    `403 SESSION_REQUIRED` to a token. The CLI equivalents (`set-password --clear`, `backup restore`)
-   run on the machine and need neither.
+   run on the machine and need neither. (0.15 turns this pair into accounts — an `id` plus a secret,
+   signed in to the panel and sent to the API alike — but this pack is on 0.13.1, where the password
+   and the token are still two things.)
 3. Add provider keys at <http://127.0.0.1:4367> (OmniRoute) and <http://127.0.0.1:4397> (9router).
 4. dsh's token URL, from its log:
 
@@ -60,8 +65,8 @@ setup: copy it, back it up, delete it whole.
 
 ## 🗂 State, one workspace per setup
 
-home-hosted 0.7 split its state into **workspaces** (0.10 still reads exactly this layout, and refuses
-a pre-0.7 one rather than relocating it): a workspace owns its servers, settings, secrets, logs and
+home-hosted 0.7 split its state into **workspaces** (0.13 reads exactly this layout, and refuses a
+pre-0.7 one rather than relocating it): a workspace owns its servers, settings, secrets, logs and
 nanny state, while the listener, auth, TLS, backups and the installed UI stay global.
 
 ```text
@@ -76,7 +81,7 @@ Only the definitions are committed (`settings.json`, `workspaces.json`, and each
 stay out.
 
 ```bash
-pnpm run migrate --dry-run   # print what would change, write nothing (silent for a stamp-only change)
+pnpm run migrate --dry-run   # print what would change, write nothing
 pnpm run migrate             # apply — a .bak sits beside each file it actually rewrites
 ```
 
@@ -84,10 +89,15 @@ Each file carries the release that wrote it (`meta.writtenBy`) and its shape (`m
 schema-bumping release refuses to start until `migrate` has lifted them — silently running defaults
 that differ from the file is worse than stopping. Schema 2 folds the old
 `notifications.{telegram,webhooks}` pair into one `destinations` list; this pack sets none, so on a
-schema-1 file the step is a stamp rewrite. 0.10 raises no new schema — the only thing `migrate` does
-here is re-stamp `meta.writtenBy`, and it writes no `.bak` for that. `--dry-run` stays silent about a
-stamp-only change by design: it suppresses the one line that would report it, so "nothing was written"
+schema-1 file the step is a stamp rewrite. 0.11 through 0.13.1 raise no new schema — the only thing
+`migrate` does here is re-stamp `meta.writtenBy`, and it writes no `.bak` for that. `--dry-run` reports
+a stamp-only change on its own line (`stamping …`) and still writes nothing, so "nothing was written"
 means "nothing was written", not "nothing would have been".
+
+0.12 and 0.13 change nothing this pack has to act on: no entry appends a query parameter (0.12 refuses
+an undeclared one), the listener binds `local` and the panel is reached at `127.0.0.1` rather than a
+public name (0.12 refuses an undeclared `Host`), nothing here drives the API with a token, and no
+script calls `backup` without `--confirm` (0.13 refuses to take one unattended without it).
 
 > [!NOTE]
 > **Why every script passes `--project .`** — `{projectDir}` resolves from `HHOSTED_PROJECT` before it
@@ -156,6 +166,14 @@ Every other field, placeholder and policy: [SERVERS.md](https://github.com/Names
   now deletes the set in one transaction and renumbers each touched provider once — 57 keys went from
   ~390 ms to ~50 ms. Nothing requires contiguous priorities (every reader sorts the number), so one
   renumber per provider is enough to keep the `#n` labels tidy.
+  The handler needs the store's own DB handle, so the injected `require` has to name a module the
+  bundle actually defines — and that id is **derived**, never pinned. It used to be hardcoded to
+  `36366`, which is what 0.5.104 happened to number the accessor. 0.5.112 renumbered it to `5684`, and
+  from that release on the route required a module that does not exist: webpack resolved it to
+  `undefined` and the *whole* module threw on load, so **`GET /api/providers` answered 500**, not just
+  the new `DELETE`. `resolveDbModuleId` now finds the accessor by its shape (it memoises the SQLite
+  adapter on `global._dbAdapter` and exports it as `c`), and `check:patch` fails if the id a patched
+  route carries is not defined in this build.
 - **Process safety** from [9router#4294](https://github.com/decolua/9router/pull/4294)
   ([#4295](https://github.com/decolua/9router/issues/4295)): `killProcessOnPort()` killed the first
   pid `lsof` returned — clients included — and the panel health-checks that port, so restarting the
@@ -168,12 +186,19 @@ a pass: a shape it cannot match is reported by file, so a release that reshapes 
 leave a patch silently unapplied.
 
 > [!NOTE]
-> `9router` is pinned to an exact `0.5.112`: the patches are written against this build, and the
-> fixtures in `scripts/patches/fixtures/` are its pristine chunks. Every release re-minifies the
-> dashboard chunks and renames their locals, so the matchers read the identifiers they need out of a
-> shape-based match (`priority:1,proxyPoolId:`, the one-by-one runner's `queued` seed) instead of
-> quoting them — which is also why the client chunk and its server-rendered twin are both patched now,
-> where 0.5.95 only got the client.
+> `9router` is pinned to an exact `0.5.119`: the patches are written against this build, and the
+> fixtures in `scripts/patches/fixtures/` are its pristine chunks (the detail page, the providers
+> route, and the store chunk they reach). Every release re-minifies the dashboard chunks and renames
+> their locals, so the matchers read the identifiers they need out of a shape-based match
+> (`priority:1,proxyPoolId:`, the one-by-one runner's `queued` seed) instead of quoting them — which is
+> also why the client chunk and its server-rendered twin are both patched, where 0.5.95 only got the
+> client.
+>
+> **A module id is never one of those identifiers.** A pinned number is indistinguishable from a
+> correct one until the release that renumbers it, and the failure is not a missing feature: the route
+> stops loading, so every endpoint it serves breaks. When a matcher needs a module id, derive it
+> (`resolveDbModuleId`) or refuse to patch.
+>
 > The `4xx` fix is upstream as [#4378](https://github.com/decolua/9router/pull/4378) — still open, so
 > the patch and the pin stay until a release carries it.
 
