@@ -19,4 +19,4 @@ allowBuilds:
   '@google/genai': false
   protobufjs: false
 minimumReleaseAgeExclude:
-  - home-hosted@0.11.0
+  - home-hosted@0.13.1

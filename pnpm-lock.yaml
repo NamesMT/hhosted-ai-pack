@@ -167,23 +167,23 @@ importers:
   .:
     dependencies:
       9router:
-        specifier: 0.5.112
-        version: 0.5.112
+        specifier: 0.5.119
+        version: 0.5.119
       '@deepseek-ai/dsh':
         specifier: ~0.2.1-rc.5
         version: 0.2.1-rc.5(dea71d197d15eb34dd599a0759a29fa3)
       home-hosted:
-        specifier: ^0.11.0
-        version: 0.11.0(supports-color@7.2.0)(typebox@1.3.7)(zod-to-json-schema@3.25.2(zod@4.6.5))(zod@4.6.5)
+        specifier: ^0.13.1
+        version: 0.13.1(typebox@1.3.7)(zod-to-json-schema@3.25.2(zod@4.6.5))(zod@4.6.5)
       omniroute:
         specifier: ^3.8.52
         version: 3.8.52(@lobehub/ui@5.49.0)(@mdx-js/mdx@3.1.1(supports-color@7.2.0))(@opentelemetry/api@1.9.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/node@26.6.2)(@types/react@19.3.0)(antd@6.6.5(luxon@3.7.2)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(babel-plugin-macros@3.1.0)(debug@4.4.3(supports-color@7.2.0))(immer@11.1.18)(redux@5.0.1)(supports-color@7.2.0)(use-sync-external-store@1.7.0(react@19.2.8))
 
 packages:
 
-  9router@0.5.112:
-    resolution: {integrity: sha512-hhiPJ/05IUpeUijszbW+aw7Ravtw/il9DxY48qDCcCxUHKvUahbkBWcUuIliuipZK690BeK3Y0N33Cr56JAB+g==}
-    engines: {node: '>=18.0.0'}
+  9router@0.5.119:
+    resolution: {integrity: sha512-3u78lwsp1+xAE0MffPE/tomgzOg01zmqWAWGlzH4lWxdePjDdH5vhER7YOJsKDjmrvR1IDPbd5Vct2zHXGgyew==}
+    engines: {node: '>=20.18.1'}
     hasBin: true
 
   '@agentclientprotocol/sdk@1.4.0':
@@ -3280,15 +3280,6 @@ packages:
       '@modelcontextprotocol/sdk':
         optional: true
 
-  '@grammyjs/auto-retry@2.0.2':
-    resolution: {integrity: sha512-b4A4p5jlYDiQtW0c0FXYe11WMkYoiW+5rvOaDMCOk1h7Pu2SDl7B7gmFF8cthWCx2+M2nWLOsBxAgbBG4kKWYg==}
-    engines: {node: '>=12.20.0 || >=14.13.1'}
-    peerDependencies:
-      grammy: ^1.10.0
-
-  '@grammyjs/types@5.0.0':
-    resolution: {integrity: sha512-iq1Qrq1iPKkB8yAa0qSuIURMZOCuqTY5pWy5gHpCeL1oQ+GPadGhw/cDTVE8waJwuCzacUzuIjRv1sESvk7u7A==}
-
   '@hono/node-server@2.1.1':
     resolution: {integrity: sha512-ELuehkj5VCBdgEw9zs+ivkKwyzzUCSQuE96YmiPvn1ECBoZCczbFXJLeEGMTYjphP6gydh4pHMqEYPVMYUVgQg==}
     engines: {node: '>=20'}
@@ -5500,10 +5491,6 @@ packages:
     resolution: {integrity: sha512-WlaVKzdqBK+RF3bdiXZWbdCnvGB6PdO4IHC1mn/2Yfl3bASgqUNegnU3+PNg61iecwoPfUi5BgLUPqBukXpyWw==}
     engines: {bun: '>=0.7.0', deno: '>=1.0.0', node: '>=18.0.0'}
 
-  abort-controller@3.0.0:
-    resolution: {integrity: sha512-h8lQ8tacZYnR3vNQTgibj+tODHI5/+l06Au2Pcriv/Gmet0eaj4TwWH41sO9wnHDiQsEj19q0drzdWdeAHtweg==}
-    engines: {node: '>=6.5'}
-
   accepts@2.0.0:
     resolution: {integrity: sha512-5cvg6CtKwfgdmVqY1WIiXKc3Q1bkRqGLi+2W/6ao+6Y7gu/RCwRuAhGEzh5B4KlszSuTLgZYuqFqo5bImjNKng==}
     engines: {node: '>= 0.6'}
@@ -6392,10 +6379,6 @@ packages:
     resolution: {integrity: sha512-aIL5Fx7mawVa300al2BnEE4iNvo1qETxLrPI/o05L7z6go7fCw1J6EQmbK4FmJ2AS7kgVF/KEZWufBfdClMcPg==}
     engines: {node: '>= 0.6'}
 
-  event-target-shim@5.0.1:
-    resolution: {integrity: sha512-i/2XbnSz/uxRCU6+NdVJgKWDTM427+MqYbkQzD321DuCQJUqOuJKIA0IM2+W2xtYHdKOmZ4dR6fExsd4SXL+WQ==}
-    engines: {node: '>=6'}
-
   eventemitter3@5.0.4:
     resolution: {integrity: sha512-mlsTRyGaPBjPedk6Bvw+aqbsXDtoAyAzm5MO7JgU+yVRyMQ5O8bD4Kcci7BS85f93veegeCPkL8R4GLClnjLFw==}
 
@@ -6743,10 +6726,6 @@ packages:
   graceful-fs@4.2.11:
     resolution: {integrity: sha512-RbJ5/jmFcNNCcDV5o9eTnBLJ/HszWV0P73bc+Ff4nS/rJj+YaS6IGyiOL0VoBYX+l1Wrl3k63h/KrH+nhJ0XvQ==}
 
-  grammy@1.46.0:
-    resolution: {integrity: sha512-/8Qw+iisrUdOMk+p2mjEHouMm/BBdBEN1DHh16wiTpRUZkxDG3PxexdjCvR+wvK3LWPdrEvnQbdrwpU954sPhg==}
-    engines: {node: ^12.20.0 || >=14.13.1}
-
   guid-typescript@1.0.9:
     resolution: {integrity: sha512-Y8T4vYhEfwJOTbouREvG+3XDsjr8E3kIr7uf+JZ0BYloFsttiHU0WfvANVsR7TxNUJa/WpCnw/Ino/p+DeBhBQ==}
 
@@ -6823,8 +6802,8 @@ packages:
   hoist-non-react-statics@3.3.2:
     resolution: {integrity: sha512-/gGivxi8JPKWNm/W0jSmzcMPpfpPLc3dY/6GxhX2hQ9iGj3aDfklV4ET7NjKpSinLpJ5vafa9iiGIEZg10SfBw==}
 
-  home-hosted@0.11.0:
-    resolution: {integrity: sha512-i8OLjDeqgQvGB07CG39UaiS3rYH6ekxoxYXszJr6K4EhXzRU9d1Q2t27KAdEACbn9r494GiWH1prlRKpP6ClpA==}
+  home-hosted@0.13.1:
+    resolution: {integrity: sha512-KSXKKdqa1RCqzgf2M3wJRIQdaUJEjInABUliBIRPeplaila18zerVI99M6L+5GdDoOQ7PVBx7sOCiqpnLxH3rQ==}
     engines: {node: '>=24.0.0'}
     hasBin: true
 
@@ -7743,15 +7722,6 @@ packages:
   node-emoji@2.2.0:
     resolution: {integrity: sha512-Z3lTE9pLaJF47NyMhd4ww1yFTAP8YhYI8SleJiHzM46Fgpm5cnNzSl9XfzFNqbaz+VlJrIj3fXQ4DeN1Rjm6cw==}
     engines: {node: '>=18'}
-
-  node-fetch@2.7.0:
-    resolution: {integrity: sha512-c4FRfUm/dbcWZ7U+1Wq0AwCyFL+3nt2bEw05wfxSz+DWpWsitgmSgYmy2dQdWyKC1694ELPqMs/YzUSNozLt8A==}
-    engines: {node: 4.x || >=6.0.0}
-    peerDependencies:
-      encoding: ^0.1.0
-    peerDependenciesMeta:
-      encoding:
-        optional: true
 
   node-fetch@3.3.2:
     resolution: {integrity: sha512-dRB78srN/l6gqWulah9SrxeYnxeddIG30+GOqK/9OlLVyLg3HPnr6SqOWTWOXKRwC2eGYCkZ59NNuSgvSrpgOA==}
@@ -8984,9 +8954,6 @@ packages:
     resolution: {integrity: sha512-o5sSPKEkg/DIQNmH43V0/uerLrpzVedkUh8tGNvaeXpfpuwjKenlSox/2O/BTlZUtEe+JG7s5YhEz608PlAHRA==}
     engines: {node: '>=0.6'}
 
-  tr46@0.0.3:
-    resolution: {integrity: sha512-N3WMsuqV66lT30CrXNbEjx4GEwlow3v6rr4mCcv6prnfwhS01rkgyFdjPNBYd9br7LpXV1+Emh01fHnq2Gdgrw==}
-
   trim-lines@3.0.1:
     resolution: {integrity: sha512-kRj8B+YHZCc9kQYdWfJB2/oUl9rA99qbowYYBtr4ui4mZyAQ2JpvVBd/6U2YloATfqBhBTSMhTpgBHtU0Mf3Rg==}
 
@@ -9220,12 +9187,6 @@ packages:
     resolution: {integrity: sha512-d2JWLCivmZYTSIoge9MsgFCZrt571BikcWGYkjC1khllbTeDlGqZ2D8vD8E/lJa8WGWbb7Plm8/XJYV7IJHZZw==}
     engines: {node: '>= 8'}
 
-  webidl-conversions@3.0.1:
-    resolution: {integrity: sha512-2JAn3z8AR6rjK8Sm8orRC0h/bcl/DqL7tRPdGZ4I1CjdF+EaMLmYxBHyXuKL849eucPFhvBoxMsflfOb8kxaeQ==}
-
-  whatwg-url@5.0.0:
-    resolution: {integrity: sha512-saE57nupxk6v3HY35+jzBwYa0rKSy0XR8JSxZPwgLr7ys0IBzhGviA1/TUGJLmSVqs8pb9AnvICXEuOHLprYTw==}
-
   when-exit@2.1.5:
     resolution: {integrity: sha512-VGkKJ564kzt6Ms1dbgPP/yuIoQCrsFAnRbptpC5wOEsDaNsbCB2bnfnaA8i/vRs5tjUSEOtIuvl9/MyVsvQZCg==}
 
@@ -9389,7 +9350,7 @@ packages:
 
 snapshots:
 
-  9router@0.5.112:
+  9router@0.5.119:
     dependencies:
       confbox: 0.2.4
       enquirer: 2.4.1
@@ -13405,15 +13366,6 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@grammyjs/auto-retry@2.0.2(grammy@1.46.0(supports-color@7.2.0))(supports-color@7.2.0)':
-    dependencies:
-      debug: 4.4.3(supports-color@7.2.0)
-      grammy: 1.46.0(supports-color@7.2.0)
-    transitivePeerDependencies:
-      - supports-color
-
-  '@grammyjs/types@5.0.0': {}
-
   '@hono/node-server@2.1.1(hono@4.13.13)':
     dependencies:
       hono: 4.13.13
@@ -15562,10 +15514,6 @@ snapshots:
 
   '@zip.js/zip.js@2.24.0': {}
 
-  abort-controller@3.0.0:
-    dependencies:
-      event-target-shim: 5.0.1
-
   accepts@2.0.0:
     dependencies:
       mime-types: 3.0.2
@@ -16523,8 +16471,6 @@ snapshots:
 
   etag@1.8.1: {}
 
-  event-target-shim@5.0.1: {}
-
   eventemitter3@5.0.4: {}
 
   eventsource-parser@3.1.1: {}
@@ -16911,16 +16857,6 @@ snapshots:
 
   graceful-fs@4.2.11: {}
 
-  grammy@1.46.0(supports-color@7.2.0):
-    dependencies:
-      '@grammyjs/types': 5.0.0
-      abort-controller: 3.0.0
-      debug: 4.4.3(supports-color@7.2.0)
-      node-fetch: 2.7.0
-    transitivePeerDependencies:
-      - encoding
-      - supports-color
-
   guid-typescript@1.0.9:
     optional: true
 
@@ -17092,15 +17028,13 @@ snapshots:
     dependencies:
       react-is: 16.13.1
 
-  home-hosted@0.11.0(supports-color@7.2.0)(typebox@1.3.7)(zod-to-json-schema@3.25.2(zod@4.6.5))(zod@4.6.5):
+  home-hosted@0.13.1(typebox@1.3.7)(zod-to-json-schema@3.25.2(zod@4.6.5))(zod@4.6.5):
     dependencies:
-      '@grammyjs/auto-retry': 2.0.2(grammy@1.46.0(supports-color@7.2.0))(supports-color@7.2.0)
       '@namesmt/utils': 0.5.21
       '@zip.js/zip.js': 2.24.0
       arktype: 2.2.8
       citty: 0.2.2
       consola: 3.4.2
-      grammy: 1.46.0(supports-color@7.2.0)
       hono: 4.13.13
       hono-openapi: 1.5.0(arktype@2.2.8)(hono@4.13.13)(typebox@1.3.7)(zod-to-json-schema@3.25.2(zod@4.6.5))(zod@4.6.5)
       srvx: 1.0.6
@@ -17108,8 +17042,6 @@ snapshots:
     transitivePeerDependencies:
       - '@valibot/to-json-schema'
       - effect
-      - encoding
-      - supports-color
       - sury
       - typebox
       - valibot
@@ -18351,10 +18283,6 @@ snapshots:
       char-regex: 1.0.2
       emojilib: 2.4.0
       skin-tone: 2.0.0
-
-  node-fetch@2.7.0:
-    dependencies:
-      whatwg-url: 5.0.0
 
   node-fetch@3.3.2:
     dependencies:
@@ -19877,8 +19805,6 @@ snapshots:
 
   toidentifier@1.0.1: {}
 
-  tr46@0.0.3: {}
-
   trim-lines@3.0.1: {}
 
   trough@2.2.0: {}
@@ -20103,13 +20029,6 @@ snapshots:
   web-namespaces@2.0.1: {}
 
   web-streams-polyfill@3.3.3: {}
-
-  webidl-conversions@3.0.1: {}
-
-  whatwg-url@5.0.0:
-    dependencies:
-      tr46: 0.0.3
-      webidl-conversions: 3.0.1
 
   when-exit@2.1.5: {}
 
