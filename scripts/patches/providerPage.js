@@ -7,8 +7,8 @@
  * 1. New keys land last. `AddApiKeyModal` hardcodes `priority: 1` on both the single and the bulk
  *    add path, and the pool is served in ascending priority — so a fresh key is tried *before* the
  *    keys that already work. The connections list is threaded in as a `connections` prop and the
- *    next free priority (`MAX(priority) + 1`) is derived from it, which is the slot the API hands
- *    out when the field is omitted.
+ *    next free priority (`MAX(priority) + 1`) is derived from it and sent explicitly: the route
+ *    stores `priority: n || 1`, so leaving the field out gives every key 1, not the next slot.
  *
  * 2. Select Errors. The bulk bar already had a Select All checkbox; this adds the same control for
  *    the connections whose last test failed (`testStatus: "error"`), so a broken batch is one click
@@ -37,7 +37,7 @@ const FORM_RE = /priority:1,proxyPoolId:/
 const BULK_ADD_RE = /name:(\w+)\.name,priority:1,testStatus/
 
 // The one-by-one test button and the Stop beside it, identified by the labels they carry.
-const TEST_BUTTON_RE = /\(0,([\w$]+\.jsx)\)\(([\w$.]+),\{size:"sm",variant:"secondary",icon:"sync",onClick:(\w+),disabled:(\w+),children:\4\?"Testing Connection One-by-One\.\.\.":"Test Connection One-by-One"\}\)/
+const TEST_BUTTON_RE = /\(0,([\w$]+\.jsx)\)\(([\w$.]+),\{size:"sm",variant:"secondary",icon:"sync",onClick:(\w+),disabled:(\w+),children:\4\?"Testing One-by-One\.\.\.":"Test One-by-One"\}\)/
 const STOP_BUTTON_RE = /\(\)=>\{(\w+)&&\((\w+)\.current=!0,(\w+)\(!0\)\)\},disabled:(\w+),children:\4\?"Stopping\.\.\.":"Stop"\}\)/
 // `const [summary, setSummary] = useState(null), stopRef = useRef(false)` — the one-by-one trio.
 const TEST_STATE_RE = /\[(\w+),(\w+)\]=\(0,(\w+)\.useState\)\(null\),(\w+)=\(0,\3\.useRef\)\(!1\),/

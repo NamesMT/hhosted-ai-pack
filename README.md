@@ -158,8 +158,9 @@ Every other field, placeholder and policy: [SERVERS.md](https://github.com/Names
   ones. The next free priority (`MAX(priority) + 1`) is derived inside the modal instead.
 - **Select Errors** — a toolbar button that selects every connection whose last test failed
   (`testStatus: "error"`), so a broken batch is one click to delete or re-test.
-- **Test Connections Async** — the shipped runner walks the pool one key at a time with a 1s sleep;
-  this adds a second button that tests 10 at a time, with the same progress banner and Stop.
+- **Test Connections Async** — the shipped runner (labelled `Test One-by-One` since the 0.6 rebuild)
+  walks the pool one key at a time with a 1s sleep; this adds a second button that tests 10 at a
+  time, with the same progress banner and Stop.
 - **Batch delete** — "Delete Selected" `await`ed one `DELETE /api/providers/:id` per key, and each of
   those is a round trip plus a `deleteProviderConnection` that renumbers the provider's whole pool in
   its own transaction: O(n) network and O(n²) row writes. A `DELETE /api/providers` taking `{ ids }`
@@ -200,13 +201,20 @@ a pass: a shape it cannot match is reported by file, so a release that reshapes 
 leave a patch silently unapplied.
 
 > [!NOTE]
-> `9router` is pinned to an exact `0.5.119`: the patches are written against this build, and the
+> `9router` is pinned to an exact `0.6.2`: the patches are written against this build, and the
 > fixtures in `scripts/patches/fixtures/` are its pristine chunks (the detail page, the providers
-> route, and the store chunk they reach). Every release re-minifies the dashboard chunks and renames
-> their locals, so the matchers read the identifiers they need out of a shape-based match
-> (`priority:1,proxyPoolId:`, the one-by-one runner's `queued` seed) instead of quoting them — which is
-> also why the client chunk and its server-rendered twin are both patched, where 0.5.95 only got the
-> client.
+> route, the store chunk they reach, and the chunk carrying the reasoning injector). Every release
+> re-minifies the dashboard chunks and renames their locals, so the matchers read the identifiers
+> they need out of a shape-based match (`priority:1,proxyPoolId:`, the one-by-one runner's `queued`
+> seed) instead of quoting them — which is also why the client chunk and its server-rendered twin are
+> both patched, where 0.5.95 only got the client.
+>
+> 0.6.2's provider screens are the rebuilt ones — the 0.6.1 restyle, the prefilled `<provider> <n>`
+> names, the per-key spend and token limits — and the shipped test button reads `Test One-by-One`
+> there. That label is the one anchor this release moved, and it is also what tells the 0.6.2 fixture
+> from the 0.5.119 one, since the page component kept its module number. The providers route
+> reshuffled its chunk group (`866, 6070, 869` gave way to `8045, 6118, 1329`) while the store's
+> accessor module stayed `5684` — which is the point of deriving that id rather than pinning it.
 >
 > **A module id is never one of those identifiers.** A pinned number is indistinguishable from a
 > correct one until the release that renumbers it, and the failure is not a missing feature: the route

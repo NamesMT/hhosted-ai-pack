@@ -378,7 +378,7 @@ for (const file of files) {
   }
 
   // Provider detail page: new keys land last, Select Errors, and the async test run.
-  if (original.includes('Test Connection One-by-One')) {
+  if (original.includes('Test One-by-One')) {
     if (original.includes('Test Connections Async'))
       providerPagePatched++
     const page = patchProviderPage(source)
@@ -408,7 +408,7 @@ for (const file of files) {
     // Only the provider detail page carries the connection loop; `Delete Selected` also labels the
     // combos bulk action, which this matcher leaves alone. A miss on the detail page itself is a
     // silent regression (0.5.112 hit one), so it is recorded rather than swallowed.
-    else if (original.includes('Test Connection One-by-One')) {
+    else if (original.includes('Test One-by-One')) {
       batchDeleteProblems.push(`${path.relative(routerDir, file)} (${batch.missing.join(', ')})`)
     }
   }

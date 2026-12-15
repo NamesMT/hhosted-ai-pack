@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { patchReasoningInject, reasoningDroppers } from './reasoningInject.js'
 
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures')
-const original = fs.readFileSync(path.join(FIXTURES, 'reasoningInject-0.5.119.js'), 'utf8')
+const original = fs.readFileSync(path.join(FIXTURES, 'reasoningInject-0.6.2.js'), 'utf8')
 
 const droppers = reasoningDroppers(original)
 const patched = patchReasoningInject(original, droppers)
@@ -173,12 +173,12 @@ test('leaves a chunk that carries no injector alone', () => {
   assert.equal(result.absent, true)
 })
 
-test('the fixture is the build 9router 0.5.119 ships', () => {
+test('the fixture is the build 9router 0.6.2 ships', () => {
   const pkg = JSON.parse(
     fs.readFileSync(path.join(process.cwd(), 'node_modules', '9router', 'package.json'), 'utf8'),
   )
 
-  if (pkg.version !== '0.5.119')
+  if (pkg.version !== '0.6.2')
     return // the installed router has moved on; `check:patch` is the gate there
 
   // Pristine: the injector has no guard, and the drop table still names its three providers.

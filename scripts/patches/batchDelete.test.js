@@ -8,11 +8,11 @@ import { declaresModule, patchBatchDelete, patchProviderRoute, resolveDbModuleId
 import { balancedEnd } from './providerPage.js'
 
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures')
-const routeOriginal = fs.readFileSync(path.join(FIXTURES, 'providersRoute-0.5.119.js'), 'utf8')
-const pageOriginal = fs.readFileSync(path.join(FIXTURES, 'providerPage-0.5.119.js'), 'utf8')
+const routeOriginal = fs.readFileSync(path.join(FIXTURES, 'providersRoute-0.6.2.js'), 'utf8')
+const pageOriginal = fs.readFileSync(path.join(FIXTURES, 'providerPage-0.6.2.js'), 'utf8')
 // The chunk the route pulls in, which is where the DB accessor lives. The id is not written down
 // anywhere on purpose: it is renumbered by every release, which is what broke this patch before.
-const chunk9100 = fs.readFileSync(path.join(FIXTURES, 'chunks9100-0.5.119.js'), 'utf8')
+const chunk9100 = fs.readFileSync(path.join(FIXTURES, 'chunks9100-0.6.2.js'), 'utf8')
 
 const db = resolveDbModuleId(routeOriginal, [chunk9100])
 const routePatched = patchProviderRoute(routeOriginal, { dbModuleId: db.id })
@@ -148,11 +148,11 @@ test('rewires a handler whose identifiers end in $', () => {
 test('derives the DB accessor id from the bundle instead of pinning it', () => {
   // The real id for this build, found by shape: the module that memoises on global._dbAdapter and
   // exports it as `c`.
-  assert.equal(db.id, '5684', 'the 0.5.119 DB accessor module')
+  assert.equal(db.id, '5684', 'the 0.6.2 DB accessor module')
   assert.equal(db.reason, undefined)
 
   // It is reachable from the chunk the route itself registers, not guessed from the whole bundle.
-  assert.ok(/b\.X\(0,\[2970,1813,9100,866,6070,869\]/.test(routeOriginal), 'the route fixture is the 0.5.119 chunk set')
+  assert.ok(/b\.X\(0,\[2970,1813,9100,8045,6118,1329\]/.test(routeOriginal), 'the route fixture is the 0.6.2 chunk set')
   assert.ok(chunk9100.includes(`${db.id}:(a,b,c)=>{`), 'the accessor module is defined in chunk 9100')
   assert.ok(chunk9100.includes('global._dbAdapter'), 'the accessor is identified by what it memoises')
 
@@ -189,17 +189,18 @@ test('the module the patched route requires is one the bundle defines', () => {
 
 // The installed router is patched in place by this very script, so the fixtures carry the builds
 // the version claims; `check:patch` is the gate once the install moves on.
-test('the fixtures are the builds 9router 0.5.119 ships', () => {
+test('the fixtures are the builds 9router 0.6.2 ships', () => {
   const pkg = JSON.parse(
     fs.readFileSync(path.join(process.cwd(), 'node_modules', '9router', 'package.json'), 'utf8'),
   )
 
-  if (pkg.version !== '0.5.119')
+  if (pkg.version !== '0.6.2')
     return
 
-  // 0.5.119 swapped chunk 8499 for 866 in this route's group. Without a version-specific fact the
-  // guard cannot tell the builds apart and passes on a stale fixture.
-  assert.ok(routeOriginal.includes('b.X(0,[2970,1813,9100,866,6070,869]'), 'the route fixture is the 0.5.119 chunk set')
+  // 0.6.2 reshuffled this route's chunk group: 866, 6070 and 869 gave way to 8045, 6118 and 1329.
+  // Without a version-specific fact the guard cannot tell the builds apart and passes on a stale
+  // fixture — 2970, 1813 and 9100 are unchanged, so the set is the only thing that separates them.
+  assert.ok(routeOriginal.includes('b.X(0,[2970,1813,9100,8045,6118,1329]'), 'the route fixture is the 0.6.2 chunk set')
   // Pristine: the exports table has no DELETE, and the page still has the serial loop.
   assert.ok(routeOriginal.includes('c.d(b,{GET:()=>l,POST:()=>m,dynamic:()=>j})'))
   assert.ok(!routeOriginal.includes('hhDeleteMany'))
