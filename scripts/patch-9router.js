@@ -56,6 +56,7 @@ import { patchFallbackGuard } from './patches/fallbackGuard.js'
 import { declaresModule, patchBatchDelete, patchProviderRoute, resolveDbModuleId } from './patches/batchDelete.js'
 import { balancedEnd, patchProviderPage } from './patches/providerPage.js'
 import { patchReasoningInject, reasoningDroppers } from './patches/reasoningInject.js'
+import { patchRequestFieldDrops, DROPPED_REQUEST_FIELDS } from './patches/requestFieldDrops.js'
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
 
@@ -318,6 +319,9 @@ const batchRouteFiles = []
 const reasoningFiles = []
 const reasoningProblems = []
 let reasoningApplied = 0
+const requestFieldFiles = []
+const requestFieldProblems = []
+let requestFieldApplied = 0
 let providerPagePatched = 0
 
 // The dropper set is read from the whole bundle *before* anything is rewritten: the injector and the
@@ -426,6 +430,21 @@ for (const file of files) {
     }
     else if (reasoning.applied)
       reasoningApplied++
+  }
+
+  // Top-level fields a provider's schema refuses: Mistral answers `422 … Extra inputs are not
+  // permitted` for an OpenAI field it does not know, which fails the whole request.
+  if (original.includes('this.config.quirks?.dropClientMetadata')) {
+    const drops = patchRequestFieldDrops(source)
+    if (drops.missing.length > 0)
+      requestFieldProblems.push(`${path.relative(routerDir, file)} (${drops.missing.join(', ')})`)
+    else if (drops.changed) {
+      source = drops.source
+      requestFieldApplied++
+      requestFieldFiles.push(path.relative(routerDir, file))
+    }
+    else if (drops.applied)
+      requestFieldApplied++
   }
 
   if (source !== original)
@@ -597,12 +616,23 @@ if (checkOnly) {
     failed = true
     console.error(`[patch:9router] reasoning inject: guarded in ${reasoningApplied} file(s), expected exactly 1`)
   }
+  // Same bargain for the top-level drops: a transform this cannot read is reported, and a run that
+  // applied none of them is a failure, not a quiet skip.
+  if (requestFieldProblems.length > 0) {
+    failed = true
+    console.error('[patch:9router] request fields: ')
+    for (const problem of requestFieldProblems) console.error(`  - ${problem}`)
+  }
+  if (requestFieldApplied !== 1) {
+    failed = true
+    console.error(`[patch:9router] request fields: dropped in ${requestFieldApplied} transport(s), expected exactly 1`)
+  }
   if (failed) {
     console.error('[patch:9router] run `pnpm run patch:9router` to apply')
     process.exit(1)
   }
   const fallback = `account fallback allowlist in ${guardApplied} gate(s) across ${fallbackModuleFiles} file(s)`
-  console.log(`[patch:9router] ok — ${capabilityFiles} capability file(s), the vision caps pattern list, ${fallback}, the provider page (keys last, Select Errors, async test), batch delete, the reasoning-inject guard (${reasoningDropperIds.join(', ')}) and the process-safety patch are in place`)
+  console.log(`[patch:9router] ok — ${capabilityFiles} capability file(s), the vision caps pattern list, ${fallback}, the provider page (keys last, Select Errors, async test), batch delete, the reasoning-inject guard (${reasoningDropperIds.join(', ')}), the request-field drops (${Object.entries(DROPPED_REQUEST_FIELDS).map(([provider, fields]) => `${provider}: ${fields.join(', ')}`).join('; ')}) and the process-safety patch are in place`)
   process.exit(0)
 }
 
@@ -627,6 +657,8 @@ if (guardUnknown.length > 0)
   console.error(`[patch:9router] account fallback: gate not readable in ${guardUnknown.join(', ')} — inspect by hand`)
 if (reasoningProblems.length > 0)
   console.error(`[patch:9router] reasoning inject not applied in: ${reasoningProblems.join(', ')}`)
+if (requestFieldProblems.length > 0)
+  console.error(`[patch:9router] request fields not dropped in: ${requestFieldProblems.join(', ')}`)
 
 console.log(
   `[patch:9router] ${occurrences} alias occurrence(s) in ${aliasFiles.length} file(s); `
@@ -639,5 +671,6 @@ console.log(
   + `batch delete: ${batchDeleteFiles.length} chunk(s) rewired, `
   + `${batchRoute.write !== null ? 'the DELETE route written' : 'the DELETE route already present'}; `
   + `reasoning inject: ${reasoningFiles.length} injector(s) guarded against ${reasoningDropperIds.length} drop rule(s) (${reasoningDropperIds.join(', ')}); `
+  + `request fields: ${requestFieldFiles.length} transport(s) dropping ${Object.keys(DROPPED_REQUEST_FIELDS).join(', ')} fields; `
   + `process safety: ${safety.writes.length} file(s) written`,
 )

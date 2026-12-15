@@ -189,6 +189,18 @@ Every other field, placeholder and policy: [SERVERS.md](https://github.com/Names
   removes one keeps working instead of guarding a stale set — the same reason the DB module id is
   derived rather than pinned. Real DeepSeek is unaffected: its provider declares `reasoningInject`
   and no drop rule, so it still receives the field it wants.
+- **OpenAI fields Mistral refuses** — Mistral's chat schema is strict: a key it does not know is a
+  `422 … Extra inputs are not permitted`, not an ignored one, so a single `store` from an
+  OpenAI-speaking client failed the whole request before it reached the model. 9router sends Mistral
+  the plain OpenAI body, so `store`, `verbosity`, `user`, `safety_identifier`, `seed` and
+  `web_search_options` are dropped at the transport, beside the `client_metadata` drop it already
+  had — and so are `reasoning_effort` and `thinking`, which are 9router's own reasoning shim: it
+  turns an effort into a `thinking` object for any `/deepseek/i` model, whichever provider serves it,
+  and Mistral refuses that too. The list is what the live API rejects, one field at a time; what
+  Mistral does accept (`metadata`, `prompt_cache_key`, `service_tier`, `random_seed`,
+  `response_format`, `max_completion_tokens`, `parallel_tool_calls`, …) passes through untouched.
+  `top_k` and `logprobs` answer `400 … not enabled for this model` — that is about the model, not
+  the schema, so it is left to the client.
 - **Process safety** from [9router#4294](https://github.com/decolua/9router/pull/4294)
   ([#4295](https://github.com/decolua/9router/issues/4295)): `killProcessOnPort()` killed the first
   pid `lsof` returned — clients included — and the panel health-checks that port, so restarting the
