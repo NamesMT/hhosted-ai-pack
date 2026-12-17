@@ -7,7 +7,7 @@ pnpm install --frozen-lockfile
 pnpm run up
 ```
 
-Open [the panel](http://127.0.0.1:4399) with the first-run credentials from `pnpm run status`. Change the secret in **Global settings → Accounts**. For dsh, open its token URL from the server log and keep it private.
+Open [the panel](http://127.0.0.1:4399) with the first-run credentials from `pnpm run status`. Change the secret in **Global settings → Accounts**. For dsh, open its token URL from the server log for default authentication.
 
 | Service | Port | Access | State |
 | --- | ---: | --- | --- |
