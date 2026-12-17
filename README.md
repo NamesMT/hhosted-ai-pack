@@ -44,7 +44,9 @@ pnpm run cli service install
 pnpm run cli service status
 ```
 
-Before moving the checkout or updating home-hosted, run `pnpm run cli service uninstall` if installed. The service stores absolute paths, including pnpm's versioned CLI path. Run `pnpm install --frozen-lockfile` and install the service again afterward.
+Services installed with home-hosted 0.23.1 or later follow this checkout’s dependency link on each start. Run `pnpm install --frozen-lockfile` after pulling updates.
+
+**Upgrading an older service?** Run `pnpm run cli service uninstall` and `pnpm run cli service install` once after updating. If you move the checkout, uninstall the service before moving and install it again at the new location.
 
 ## 9router maintenance
 
