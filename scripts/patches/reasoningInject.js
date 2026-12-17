@@ -1,6 +1,6 @@
 /**
  * Matcher for 9router's reasoning-injection pass — step 6 of `scripts/patch-9router.js`, kept here so
- * `pnpm run test:patch` can pin the shape it rewrites.
+ * `pnpm test` can pin the shape it rewrites.
  *
  * The bug: 9router rewrites a request in two passes. The **drop** pass (`dropMessageFields`) runs
  * first and removes `reasoning_content` from every assistant message for providers that reject it —

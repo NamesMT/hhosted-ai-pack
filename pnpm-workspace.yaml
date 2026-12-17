@@ -19,4 +19,5 @@ allowBuilds:
   '@google/genai': false
   protobufjs: false
 minimumReleaseAgeExclude:
-  - home-hosted@0.13.1
+  - home-hosted@0.23.0
+  - '@deepseek-ai/dsh*@0.3.0-rc.3'

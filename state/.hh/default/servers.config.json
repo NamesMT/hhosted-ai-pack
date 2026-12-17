@@ -1,7 +1,7 @@
 {
   "$schema": "./servers.config.schema.json",
   "meta": {
-    "writtenBy": "0.13.1",
+    "writtenBy": "0.23.0",
     "schema": 2
   },
   "servers": [

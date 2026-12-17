@@ -1,7 +1,7 @@
 "use strict";
 
 /**
- * Run with `pnpm run test:patch` (node --test, no dependencies).
+ * Run with `pnpm test`.
  *
  * The regression these cases exist for: `isAppProcess` used to accept any node process whose
  * command merely contained "9router" and "cli.js", which matched the *supervisor* — this repo

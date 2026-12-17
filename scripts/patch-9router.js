@@ -628,7 +628,7 @@ if (checkOnly) {
     console.error(`[patch:9router] request fields: dropped in ${requestFieldApplied} transport(s), expected exactly 1`)
   }
   if (failed) {
-    console.error('[patch:9router] run `pnpm run patch:9router` to apply')
+    console.error('[patch:9router] run `pnpm run postinstall` to apply')
     process.exit(1)
   }
   const fallback = `account fallback allowlist in ${guardApplied} gate(s) across ${fallbackModuleFiles} file(s)`

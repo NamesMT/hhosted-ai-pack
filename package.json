@@ -4,32 +4,24 @@
   "private": true,
   "description": "A home AI pack — the OmniRoute and 9router gateways, plus dsh — supervised by home-hosted.",
   "type": "module",
-  "packageManager": "pnpm@12.5.1",
+  "packageManager": "pnpm@12.30.0",
   "engines": {
     "node": ">=24.0.0"
   },
   "scripts": {
-    "up": "home-hosted up --home ./state --project .",
-    "down": "home-hosted down --home ./state --project .",
-    "restart": "home-hosted restart --home ./state --project .",
-    "status": "home-hosted status --home ./state --project .",
-    "start": "home-hosted start --home ./state --project .",
-    "stop": "home-hosted stop --home ./state --project .",
-    "set-password": "home-hosted set-password --home ./state --project .",
-    "set-token": "home-hosted set-token --home ./state --project .",
-    "migrate": "home-hosted migrate --home ./state --project .",
-    "ui-switch": "home-hosted ui-switch --home ./state --project .",
-    "ui-update": "home-hosted ui-update --home ./state --project .",
-    "ui-revert": "home-hosted ui-revert --home ./state --project .",
-    "postinstall": "node scripts/patch-9router.js --optional",
-    "patch:9router": "node scripts/patch-9router.js",
-    "check:patch": "node scripts/patch-9router.js --check",
-    "test:patch": "node --test scripts/patches/*.test.cjs scripts/patches/*.test.js"
+    "cli": "home-hosted --home ./state --project .",
+    "up": "home-hosted --home ./state --project . up",
+    "down": "home-hosted --home ./state --project . down",
+    "status": "home-hosted --home ./state --project . status",
+    "restart": "home-hosted --home ./state --project . restart",
+    "start": "home-hosted --home ./state --project . up --foreground",
+    "postinstall": "node scripts/patch-9router.js && node scripts/patch-9router.js --check",
+    "test": "node --test scripts/patches/*.test.cjs scripts/patches/*.test.js && node scripts/patch-9router.js --check"
   },
   "dependencies": {
-    "9router": "0.6.2",
-    "@deepseek-ai/dsh": "~0.2.1-rc.5",
-    "home-hosted": "^0.13.1",
-    "omniroute": "^3.8.52"
+    "9router": "0.6.3",
+    "@deepseek-ai/dsh": "0.3.0-rc.3",
+    "home-hosted": "0.23.0",
+    "omniroute": "3.8.55"
   }
 }

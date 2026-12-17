@@ -1,6 +1,6 @@
 /**
  * Matcher for 9router's minified account-fallback gate — step 3 of
- * `scripts/patch-9router.js`, kept here so `pnpm run test:patch` can pin the shape it rewrites.
+ * `scripts/patch-9router.js`, kept here so `pnpm test` can pin the shape it rewrites.
  *
  * The rewrite is anchored on the gate's shape, not on minified names. 0.5.112 added
  * `requestScoped:!0` to the request-scoped branch, and the combo runner (chunks/5308) reads that

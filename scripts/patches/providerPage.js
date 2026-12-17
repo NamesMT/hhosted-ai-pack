@@ -1,6 +1,6 @@
 /**
  * Matcher for 9router's provider detail page — the dashboard rewrites of
- * `scripts/patch-9router.js`, kept here so `pnpm run test:patch` can pin the shape they rewrite.
+ * `scripts/patch-9router.js`, kept here so `pnpm test` can pin the shape they rewrite.
  *
  * Three changes, in the minified React chunk and in its server-rendered twin:
  *

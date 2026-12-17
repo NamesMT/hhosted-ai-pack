@@ -1,6 +1,6 @@
 /**
  * Matcher for the OpenAI-transport request transform — step 7 of `scripts/patch-9router.js`, kept
- * here so `pnpm run test:patch` can pin the shape it rewrites.
+ * here so `pnpm test` can pin the shape it rewrites.
  *
  * Mistral's chat schema is strict: a field it does not know is not ignored, it is a `422`
  * (`extra_forbidden`, `param:"<field>"`, `code:"3051"`). 9router's Mistral transport is the plain
