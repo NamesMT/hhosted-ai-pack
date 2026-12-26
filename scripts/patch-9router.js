@@ -41,8 +41,8 @@ import fs from 'node:fs'
  *    Its stale-process sweep takes a pid from the second whitespace token of a matched `ps` line,
  *    and `killProcessOnPort()` runs `lsof -ti:<port>` — which lists *clients* as well as
  *    listeners — then kills the first pid. A supervisor that health-checks that port is such a
- *    client, so starting the router killed the panel that started it. Reported upstream
- *    (decolua/9router#4295, fixed by #4294); this keeps the fix in place until a release has it.
+ *    client, so starting the router can kill the panel that started it. Reported upstream
+ *    (decolua/9router#4295, proposed in #4294 but still unmerged); this keeps the fix in place.
  *
  * Re-running is a no-op. Every file is replaced through a temp file + rename: pnpm hardlinks
  * package files from its content-addressed store, and editing in place would corrupt it.
@@ -55,8 +55,8 @@ import { fileURLToPath } from 'node:url'
 import { patchFallbackGuard } from './patches/fallbackGuard.js'
 import { declaresModule, patchBatchDelete, patchProviderRoute, resolveDbModuleId } from './patches/batchDelete.js'
 import { balancedEnd, patchProviderPage } from './patches/providerPage.js'
-import { patchReasoningInject, reasoningDroppers } from './patches/reasoningInject.js'
-import { patchRequestFieldDrops, DROPPED_REQUEST_FIELDS } from './patches/requestFieldDrops.js'
+import { hasReasoningTarget, patchReasoningInject, reasoningDroppers } from './patches/reasoningInject.js'
+import { DROPPED_REQUEST_FIELDS, hasRequestFieldTarget, patchRequestFieldDrops } from './patches/requestFieldDrops.js'
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
 
@@ -316,19 +316,20 @@ const providerPageProblems = []
 const batchDeleteFiles = []
 const batchDeleteProblems = []
 const batchRouteFiles = []
-const reasoningFiles = []
 const reasoningProblems = []
 let reasoningApplied = 0
-const requestFieldFiles = []
+let reasoningFound = 0
+let reasoningChanged = 0
 const requestFieldProblems = []
 let requestFieldApplied = 0
+let requestFieldFound = 0
+let requestFieldChanged = 0
 let providerPagePatched = 0
 
 // The dropper set is read from the whole bundle *before* anything is rewritten: the injector and the
 // drop table it must respect need not live in the same chunk, so one pass cannot supply both.
 const allSources = files.map(file => fs.readFileSync(file, 'utf8'))
 const reasoningDropperIds = [...new Set(allSources.flatMap(source => reasoningDroppers(source)))]
-const reasoningInjectorFound = allSources.some(source => source.includes('reasoningInject') && source.includes('reasoning_content:" "'))
 let capabilityFiles = 0
 let patternTables = 0
 let fallbackModuleFiles = 0
@@ -419,32 +420,30 @@ for (const file of files) {
 
   // Reasoning injection: a provider that drops `reasoning_content` on its own rule must not have it
   // put back. This is the one that answers Mistral's 422 on the second turn of a tool-free chat.
-  if (original.includes('reasoningInject') && original.includes('reasoning_content:" "')) {
+  if (hasReasoningTarget(original)) {
     const reasoning = patchReasoningInject(source, reasoningDropperIds)
-    if (reasoning.missing.length > 0)
+    reasoningFound += reasoning.found
+    if (reasoning.missing.length > 0) {
       reasoningProblems.push(`${path.relative(routerDir, file)} (${reasoning.missing.join(', ')})`)
-    else if (reasoning.changed) {
-      source = reasoning.source
-      reasoningApplied++
-      reasoningFiles.push(path.relative(routerDir, file))
+    } else {
+      reasoningApplied += reasoning.appliedCount + (checkOnly ? 0 : reasoning.changedCount)
+      reasoningChanged += reasoning.changedCount
+      if (reasoning.changed) source = reasoning.source
     }
-    else if (reasoning.applied)
-      reasoningApplied++
   }
 
   // Top-level fields a provider's schema refuses: Mistral answers `422 … Extra inputs are not
   // permitted` for an OpenAI field it does not know, which fails the whole request.
-  if (original.includes('this.config.quirks?.dropClientMetadata')) {
+  if (hasRequestFieldTarget(original)) {
     const drops = patchRequestFieldDrops(source)
-    if (drops.missing.length > 0)
+    requestFieldFound += drops.found
+    if (drops.missing.length > 0) {
       requestFieldProblems.push(`${path.relative(routerDir, file)} (${drops.missing.join(', ')})`)
-    else if (drops.changed) {
-      source = drops.source
-      requestFieldApplied++
-      requestFieldFiles.push(path.relative(routerDir, file))
+    } else {
+      requestFieldApplied += drops.appliedCount + (checkOnly ? 0 : drops.changedCount)
+      requestFieldChanged += drops.changedCount
+      if (drops.changed) source = drops.source
     }
-    else if (drops.applied)
-      requestFieldApplied++
   }
 
   if (source !== original)
@@ -608,13 +607,13 @@ if (checkOnly) {
     failed = true
     console.error('[patch:9router] reasoning inject: no provider declares a reasoning_content drop rule — 9router reshaped the drop table.')
   }
-  if (!reasoningInjectorFound) {
+  if (reasoningFound === 0) {
     failed = true
     console.error('[patch:9router] reasoning inject: no injector found — 9router layout changed.')
   }
-  if (reasoningApplied !== 1) {
+  if (reasoningApplied !== reasoningFound) {
     failed = true
-    console.error(`[patch:9router] reasoning inject: guarded in ${reasoningApplied} file(s), expected exactly 1`)
+    console.error(`[patch:9router] reasoning inject: guarded in ${reasoningApplied} of ${reasoningFound} injector copies`)
   }
   // Same bargain for the top-level drops: a transform this cannot read is reported, and a run that
   // applied none of them is a failure, not a quiet skip.
@@ -623,9 +622,9 @@ if (checkOnly) {
     console.error('[patch:9router] request fields: ')
     for (const problem of requestFieldProblems) console.error(`  - ${problem}`)
   }
-  if (requestFieldApplied !== 1) {
+  if (requestFieldFound === 0 || requestFieldApplied !== requestFieldFound) {
     failed = true
-    console.error(`[patch:9router] request fields: dropped in ${requestFieldApplied} transport(s), expected exactly 1`)
+    console.error(`[patch:9router] request fields: dropped in ${requestFieldApplied} of ${requestFieldFound} transport copies`)
   }
   if (failed) {
     console.error('[patch:9router] run `pnpm run postinstall` to apply')
@@ -669,8 +668,8 @@ console.log(
   + `provider page: ${providerPageFiles.length} file(s) written `
   + `(${providerPageProblems.length} copy/copies skipped); `
   + `batch delete: ${batchDeleteFiles.length} chunk(s) rewired, `
-  + `${batchRoute.write !== null ? 'the DELETE route written' : 'the DELETE route already present'}; `
-  + `reasoning inject: ${reasoningFiles.length} injector(s) guarded against ${reasoningDropperIds.length} drop rule(s) (${reasoningDropperIds.join(', ')}); `
-  + `request fields: ${requestFieldFiles.length} transport(s) dropping ${Object.keys(DROPPED_REQUEST_FIELDS).join(', ')} fields; `
+  + `${batchRoute.write !== null ? 'the DELETE route written' : batchRoute.problems.length > 0 ? 'the DELETE route not written' : 'the DELETE route already present'}; `
+  + `reasoning inject: ${reasoningChanged} copies guarded against ${reasoningDropperIds.length} drop rule(s) (${reasoningDropperIds.join(', ')}); `
+  + `request fields: ${requestFieldChanged} transport copies dropping ${Object.keys(DROPPED_REQUEST_FIELDS).join(', ')} fields; `
   + `process safety: ${safety.writes.length} file(s) written`,
 )

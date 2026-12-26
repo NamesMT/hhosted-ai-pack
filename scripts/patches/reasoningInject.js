@@ -1,3 +1,5 @@
+import { balancedEnd } from './providerPage.js'
+
 /**
  * Matcher for 9router's reasoning-injection pass — step 6 of `scripts/patch-9router.js`, kept here so
  * `pnpm test` can pin the shape it rewrites.
@@ -29,7 +31,11 @@ const INJECTED_VALUE = 'reasoning_content:" "'
  * Matched as `function <name>({provider:<p>,model:<m>,body:<b>}){` — the destructured parameter list
  * is the shape, and `.` in the body is what the guard has to hand back untouched.
  */
-const INJECTOR_RE = /function ([\w$]+)\(\{provider:([\w$]+),model:([\w$]+),body:([\w$]+)\}\)\{/
+const INJECTOR_RE = /function ([\w$]+)\(\{provider:([\w$]+),model:([\w$]+),body:([\w$]+)\}\)\{/g
+
+export function reasoningSignatureCount(source) {
+  return [...source.matchAll(INJECTOR_RE)].length
+}
 
 /**
  * One `{provider:"x",dropMessageFields:[…"reasoning_content"…]}` entry of the drop table.
@@ -64,6 +70,12 @@ function guardFor(providerVar, providers) {
   return `if(${test})return ${'BODY'};`
 }
 
+/** Candidate gate for the driver. The patcher still decides whether the shape is readable. */
+export function hasReasoningTarget(source) {
+  return source.includes(INJECTED_VALUE)
+    || (source.includes(INJECTOR_MARKER) && source.includes('reasoning_content:'))
+}
+
 /**
  * Adds the guard to the injector in `source`.
  *
@@ -72,30 +84,71 @@ function guardFor(providerVar, providers) {
  * never half-patched.
  */
 export function patchReasoningInject(source, providers) {
-  // Not every chunk carries the injector; a caller passes all of them.
-  if (!source.includes(INJECTOR_MARKER) || !source.includes(INJECTED_VALUE))
-    return { source, changed: false, missing: [], absent: true }
+  const empty = { found: 0, appliedCount: 0, changedCount: 0, applied: false }
+  // The exact injected value is an independent current-shape target count. Unlike a
+  // file-wide guard search, it still exposes a moved or unrecognized injector signature.
+  const found = source.split(INJECTED_VALUE).length - 1
+  if (found === 0) {
+    if (!hasReasoningTarget(source))
+      return { source, changed: false, missing: [], absent: true, ...empty }
+    return { source, changed: false, missing: ['the reasoning injector signature'], ...empty, providers }
+  }
 
-  const match = INJECTOR_RE.exec(source)
-  if (match === null)
-    return { source, changed: false, missing: ['the reasoning injector signature'] }
+  const targets = []
+  const missing = []
+  for (const match of source.matchAll(INJECTOR_RE)) {
+    const open = match.index + match[0].length - 1
+    const end = balancedEnd(source, open)
+    if (end < 0) {
+      missing.push('the reasoning injector signature')
+      continue
+    }
+    const method = source.slice(match.index, end)
+    if (!method.includes(INJECTOR_MARKER) || !method.includes(INJECTED_VALUE)) continue
+    targets.push({ match, method })
+  }
+  if (targets.length !== found && !missing.includes('the reasoning injector signature'))
+    missing.push('the reasoning injector signature')
 
-  const [, name, providerVar, , bodyVar] = match
+  const descriptors = []
+  let appliedCount = 0
+  if (providers.length > 0) {
+    for (const { match, method } of targets) {
+      const [, , providerVar, , bodyVar] = match
+      const guard = guardFor(providerVar, providers).replace('BODY', bodyVar)
+      // Only the guard at this injector's own insertion point counts as applied.
+      const alreadyApplied = method.startsWith(`${match[0]}${guard}`)
+      if (alreadyApplied) appliedCount++
+      descriptors.push({ match, guard, alreadyApplied })
+    }
+  }
 
+  if (missing.length > 0)
+    return { source, changed: false, missing, found, appliedCount, changedCount: 0, applied: false, providers }
   if (providers.length === 0)
-    return { source, changed: false, missing: ['no provider declares a reasoning_content drop rule'] }
+    return { source, changed: false, missing: ['no provider declares a reasoning_content drop rule'], found, appliedCount: 0, changedCount: 0, applied: false, providers }
 
-  const guard = guardFor(providerVar, providers).replace('BODY', bodyVar)
+  const changes = descriptors
+    .filter(target => !target.alreadyApplied)
+    .map(target => ({ at: target.match.index + target.match[0].length, text: target.guard }))
+  let out = source
+  for (const change of changes.sort((a, b) => b.at - a.at)) {
+    out = out.slice(0, change.at) + change.text + out.slice(change.at)
+    if (!out.startsWith(change.text, change.at))
+      return { source, changed: false, missing: ['the reasoning-inject guard did not apply cleanly'], found, appliedCount, changedCount: 0, applied: false, providers }
+  }
 
-  // Already guarded on an earlier run — by this patch or by upstream growing the same fix.
-  if (source.includes(guard))
-    return { source, changed: false, missing: [], applied: true }
-
-  const out = source.replace(match[0], `${match[0]}${guard}`)
-  if (!out.includes(guard) || !out.includes(`function ${name}(`))
-    return { source, changed: false, missing: ['the reasoning-inject guard did not apply cleanly'] }
-
-  return { source: out, changed: true, missing: [], guard, providers }
+  return {
+    source: out,
+    changed: changes.length > 0,
+    missing: [],
+    guard: descriptors[0]?.guard,
+    providers,
+    found,
+    appliedCount,
+    changedCount: changes.length,
+    applied: appliedCount === found,
+  }
 }
 
 /** The names this patch introduces, exported so the test can pin them. */

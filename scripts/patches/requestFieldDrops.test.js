@@ -125,3 +125,45 @@ test('the fixture is the build 9router 0.6.2 ships', () => {
   assert.ok(!original.includes('"mistral"===this.provider'))
   assert.ok(original.includes('exports.id=5330'), 'the fixture is the 0.6.2 chunk that carries it')
 })
+
+test('patches every legacy transform in concatenated pristine fixtures', () => {
+  const combined = original + '\n' + original
+  const result = patchRequestFieldDrops(combined)
+  assert.deepEqual(result.missing, [])
+  assert.equal(result.found, 2)
+  assert.equal(result.appliedCount, 0)
+  assert.equal(result.changedCount, 2)
+  assert.equal(result.changed, true)
+  assert.equal(result.applied, false)
+  assert.doesNotThrow(() => new Function(result.source))
+
+  const twice = patchRequestFieldDrops(result.source)
+  assert.equal(twice.found, 2)
+  assert.equal(twice.appliedCount, 2)
+  assert.equal(twice.changedCount, 0)
+  assert.equal(twice.applied, true)
+  assert.equal(twice.source, result.source)
+})
+
+test('identical-binding mixed legacy transforms are counted per target', () => {
+  const matrices = [
+    [[false, true], original + '\n' + patched.source],
+    [[true, false], patched.source + '\n' + original],
+  ]
+  for (const [expected, combined] of matrices) {
+    const result = patchRequestFieldDrops(combined)
+    assert.deepEqual(result.missing, [])
+    assert.equal(result.found, 2)
+    assert.equal(result.appliedCount, 1)
+    assert.equal(result.changedCount, 1)
+    assert.equal(result.applied, false)
+    assert.deepEqual(result.targets.map(target => target.alreadyApplied), expected)
+    assert.doesNotThrow(() => new Function(result.source))
+
+    const twice = patchRequestFieldDrops(result.source)
+    assert.equal(twice.appliedCount, 2)
+    assert.equal(twice.changedCount, 0)
+    assert.equal(twice.applied, true)
+    assert.equal(twice.source, result.source)
+  }
+})

@@ -40,7 +40,8 @@ const DB_MODULE_MARKER = 'global._dbAdapter'
 const DB_MODULE_EXPORTS_RE = /c:\(\)=>\w+/
 /** Requires the store module itself uses, which is how the marker is reached from a route. */
 const STORE_EXPORTS_RE = /deleteProviderConnection:\(\)=>\w+/
-const ROUTE_VARS_RE = /var (\w+)=c\(23211\)/
+const ROUTE_REQUIRE_RE = /var ([\w$]+)=c\(\d+\)/
+const NEXT_RESPONSE_RE = /([\w$]+)\.NextResponse\.json/
 /** Everything the injected code is appended after. */
 const DYNAMIC_ANCHOR_RE = /let (\w+)="force-dynamic";/
 
@@ -180,29 +181,36 @@ export function patchProviderRoute(source, options = {}) {
 
   const dbModuleId = options.dbModuleId
   const exportsMatch = ROUTE_EXPORTS_RE.exec(source)
-  const varsMatch = ROUTE_VARS_RE.exec(source)
+  const routeStart = exportsMatch?.index ?? 0
+  const routeSource = source.slice(routeStart)
+  const varsMatch = ROUTE_REQUIRE_RE.exec(routeSource)
+  const nextResponse = NEXT_RESPONSE_RE.exec(routeSource)
+  const next = nextResponse?.[1]
+  const nextRequire = next === undefined
+    ? undefined
+    : [...routeSource.matchAll(/([\w$]+)=c\(\d+\)/g)].find(match => match[1] === next)
   const dynamicMatch = DYNAMIC_ANCHOR_RE.exec(source)
   const missing = []
   if (dbModuleId === undefined)
     missing.push('the DB accessor module id')
   if (exportsMatch === null)
     missing.push('the route module exports table')
-  if (varsMatch === null)
+  if (varsMatch === null || nextRequire === undefined)
     missing.push('the route module requires')
   if (dynamicMatch === null)
     missing.push('the route module force-dynamic marker')
   if (missing.length > 0)
     return { source, changed: false, missing }
 
-  const next = varsMatch[1]
   const handlers = HANDLERS.replaceAll('hhNext', next)
+  const requireIndex = routeStart + varsMatch.index
 
   let out = source
+  out = out.slice(0, requireIndex) + `var hhDb=c(${dbModuleId}),${varsMatch[0].slice(4)}` + out.slice(requireIndex + varsMatch[0].length)
   out = out.replace(exportsMatch[0], `${exportsMatch[1]},DELETE:()=>hhDeleteMany${exportsMatch[2]}`)
-  out = out.replace(varsMatch[0], `var hhDb=c(${dbModuleId}),${varsMatch[0].slice(4)}`)
   out = out.replace(dynamicMatch[0], `${dynamicMatch[0]}${handlers}`)
 
-  if (!out.includes('DELETE:()=>hhDeleteMany') || !out.includes(`var hhDb=c(${dbModuleId})`))
+  if (!out.includes('DELETE:()=>hhDeleteMany') || !out.includes(`var hhDb=c(${dbModuleId})`) || !out.includes(`${next}.NextResponse.json`))
     return { source, changed: false, missing: ['the route rewrite did not apply cleanly'] }
 
   return { source: out, changed: true, missing: [], dbModuleId }

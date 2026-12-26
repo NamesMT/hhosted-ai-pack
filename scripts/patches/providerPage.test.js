@@ -89,15 +89,14 @@ test('balancedEnd measures a whole expression and jsxElementEnd the element it b
   assert.equal(jsxElementEnd(text, start), text.length - 1)
 })
 
-// The async runner's text, from its definition up to the serial runner that follows it.
+// The async runner can sit beside its state or before the serial runner, depending on the build.
 function runnerOf(source) {
   const start = source.indexOf(`${REWRITE_NAMES.runner}=async()=>{`)
   assert.ok(start > 0, 'the async runner is present')
-  // The serial runner is the only `=async()=>{if(<x>||0===<y>.length)return;let ` in the build.
-  const serial = /=async\(\)=>\{if\(\w+\|\|0===\w+\.length\)return;let /.exec(source.slice(start))
-  assert.ok(serial !== null, 'the serial runner follows it')
-  // The serial runner's name starts at the identifier before its `=`; drop the separating comma.
-  return source.slice(start, start + source.slice(start).lastIndexOf(',', serial.index))
+  const open = source.indexOf('{', start)
+  const end = balancedEnd(source, open)
+  assert.ok(end > open, 'the async runner balances')
+  return source.slice(start, end)
 }
 
 test('the async runner tests a bounded pool, not the whole list at once', () => {

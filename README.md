@@ -1,6 +1,6 @@
 # Home AI pack
 
-Run [OmniRoute](https://github.com/diegosouzapw/OmniRoute), [9router](https://github.com/decolua/9router) and [dsh](https://www.npmjs.com/package/@deepseek-ai/dsh) from one [home-hosted](https://github.com/NamesMT/home-hosted) panel. Requires Node 24+ and pnpm.
+Run [OmniRoute](https://github.com/diegosouzapw/OmniRoute), [9router](https://github.com/decolua/9router) and [dsh](https://www.npmjs.com/package/@deepseek-ai/dsh) from one [home-hosted](https://github.com/NamesMT/home-hosted) panel. Requires Node `^24.22.3 || >=26.13.1 <27` and pnpm.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -56,4 +56,6 @@ The pack pins 9router because it patches bundled JavaScript. Install applies and
 - **Requests** — handle DeepSeek vision aliases, rotate keys on account failures, respect provider reasoning limits and strip unsupported Mistral fields.
 - **Process safety** — restrict stale-process cleanup and avoid killing clients connected to the server port.
 
-When upgrading, verify the installed bundle even when the fixture tests pass. Derive the database module ID from the bundle with `resolveDbModuleId`. A stale ID can break the entire provider route.
+When upgrading, verify the installed bundle even when the fixture tests pass. Derive the database module ID with `resolveDbModuleId` and the route's NextResponse binding from its actual usage, not its require order. A stale ID can break the entire provider route.
+
+Regenerate fixtures from pristine npm tarballs, never a postinstall-patched `node_modules` tree. If a release contains multiple reasoning injectors or base transports, verification must cover every copy. The process-safety patch remains local while [upstream PR #4294](https://github.com/decolua/9router/pull/4294) is unmerged.

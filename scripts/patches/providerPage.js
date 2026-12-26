@@ -31,18 +31,18 @@ export const ASYNC_TEST_CONCURRENCY = 10
 // The Add API Key modal is its own component, so `connections` has to be handed to it; a name
 // defined in the page component is not in its scope. `.map(e=>e.name)` identifies the list by the
 // use it is already put to.
-const MODAL_CALL_RE = /proxyPools:(\w+),error:(\w+),existingNames:(\w+)\.map\(\w+=>\w+\.name\)\.filter\(Boolean\),onSave:(\w+),onBulkDone:/
+const MODAL_CALL_RE = /proxyPools:(\w+),error:(\w+),existingNames:(\w+)\.map\(\w+=>\w+\.name\)\.filter\(Boolean\),onSave:/
 const MODAL_SIG_RE = /proxyPools:(\w+),error:(\w+),existingNames:(\w+),onSave:(\w+),onBulkDone:(\w+),onClose:(\w+)\}\)\{/
 const FORM_RE = /priority:1,proxyPoolId:/
 const BULK_ADD_RE = /name:(\w+)\.name,priority:1,testStatus/
 
 // The one-by-one test button and the Stop beside it, identified by the labels they carry.
-const TEST_BUTTON_RE = /\(0,([\w$]+\.jsx)\)\(([\w$.]+),\{size:"sm",variant:"secondary",icon:"sync",onClick:(\w+),disabled:(\w+),children:\4\?"Testing One-by-One\.\.\.":"Test One-by-One"\}\)/
+const TEST_BUTTON_RE = /\(0,([\w$]+\.jsx)\)\(([\w$.]+),\{size:"sm",variant:"secondary",icon:"sync",onClick:(?:[\w$]+|async\(\)=>\{[\s\S]*?\}),disabled:(\w+),children:\3\?"Testing One-by-One\.\.\.":"Test One-by-One"\}\)/
 const STOP_BUTTON_RE = /\(\)=>\{(\w+)&&\((\w+)\.current=!0,(\w+)\(!0\)\)\},disabled:(\w+),children:\4\?"Stopping\.\.\.":"Stop"\}\)/
 // `const [summary, setSummary] = useState(null), stopRef = useRef(false)` — the one-by-one trio.
 const TEST_STATE_RE = /\[(\w+),(\w+)\]=\(0,(\w+)\.useState\)\(null\),(\w+)=\(0,\3\.useRef\)\(!1\),/
 // The serial runner the async one replaces.
-const RUNNER_RE = /(\w+)=async\(\)=>\{if\(\w+\|\|0===(\w+)\.length\)return;let \w+=Object\.fromEntries\(\2\.map\(\w+=>\[\w+\.id,\{state:"queued",error:null\}\]\)\);/
+const RUNNER_RE = /(?:[\w$]+=async|onClick:async)\(\)=>\{if\([\w$]+\|\|0===(\w+)\.length\)return;let [\w$]+=Object\.fromEntries\(\1\.map\(\w+=>\[\w+\.id,\{state:"queued",error:null\}\]\)\);/
 const BANNER_RE = /(\w+)&&\(0,(\w+)\.jsx\)\("div",\{className:"mb-4 rounded-lg border border-black\/10 bg-black\/\[0\.02\] px-3 py-2 text-xs text-text-muted dark:border-white\/10 dark:bg-white\/\[0\.03\]",children:/
 const RUNNING_ROW_RE = /(\w+)&&(\w+)&&\(0,[\w$]+\.jsxs\)\("span",\{children:\["Running: ",/
 const SELECT_ALL_RE = /checked:(\w+),onChange:\(\)=>\{\1\?(\w+)\(\[\]\):\2\((\w+)\.map\(\w+=>\w+\.id\)\)\}/
@@ -153,14 +153,14 @@ export function patchProviderPage(source) {
   if (missing.length > 0)
     return { source, changed: false, missing }
 
-  const [jsx, component, , running] = testButton.groups
+  const [jsx, component, running] = testButton.groups
   const [summary, , react, stopRef] = testState.groups
   const [, current] = runningRow.groups
   const [list, setSelected] = [selectAll.groups[2], selectAll.groups[1]]
   const [stopRunning, stopRefUsed] = stopButton.groups
 
   // The sites rewrite each other's identifiers, so they have to describe the same objects.
-  const consistent = stopRunning === running && stopRefUsed === stopRef && runner.groups[1] === list
+  const consistent = stopRunning === running && stopRefUsed === stopRef && runner.groups[0] === list
   if (!consistent)
     return { source, changed: false, missing: ['the test sites disagree about their identifiers'] }
 
@@ -194,9 +194,9 @@ export function patchProviderPage(source) {
   out = swap(out, source.slice(testButtonStart, testButtonEnd), source.slice(testButtonStart, testButtonEnd) + selectErrors(jsx, component, list, setSelected))
   out = swap(out, source.slice(stopButtonStart, stopButtonEnd), source.slice(stopButtonStart, stopButtonEnd) + testButtons(jsx, component, running))
 
-  // The async runner goes right before the serial one it replaces, and its state beside that trio.
-  out = swap(out, runner.text, asyncRunner(list, running, stopRef) + runner.text)
-  out = swap(out, testState.text, testState.text + asyncState(react))
+  // The serial runner became an inline onClick in 0.6.5. Put the independent async runner in
+  // the same declaration as its state instead of assuming a named serial-runner assignment.
+  out = swap(out, testState.text, testState.text + asyncState(react) + asyncRunner(list, running, stopRef))
 
   // New keys land last, on both add paths.
   out = swap(out, bulkAdd.text, `name:${bulkAdd.groups[0]}.name,priority:${priority},testStatus`)
@@ -211,7 +211,7 @@ export function patchProviderPage(source) {
   out = swap(
     out,
     modalCall.text,
-    `proxyPools:${modalCall.groups[0]},connections:${modalCall.groups[2]},error:${modalCall.groups[1]},existingNames:${modalCall.groups[2]}.map(e=>e.name).filter(Boolean),onSave:${modalCall.groups[3]},onBulkDone:`,
+    `proxyPools:${modalCall.groups[0]},connections:${modalCall.groups[2]},error:${modalCall.groups[1]},existingNames:${modalCall.groups[2]}.map(e=>e.name).filter(Boolean),onSave:`,
   )
 
   // A rewrite that missed would leave the page half-patched; refuse it instead.
