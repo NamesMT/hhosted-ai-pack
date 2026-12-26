@@ -16,7 +16,7 @@
     "restart": "home-hosted --home ./state --project . restart",
     "down": "home-hosted --home ./state --project . down",
     "postinstall": "node scripts/patch-9router.js",
-    "test": "node --test scripts/9router/ && node scripts/patch-9router.js --check"
+    "test": "node --test \"scripts/9router/*.test.js\" && node scripts/patch-9router.js --check"
   },
   "dependencies": {
     "9router": "0.6.5",
