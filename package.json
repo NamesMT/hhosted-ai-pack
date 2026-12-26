@@ -4,24 +4,24 @@
   "private": true,
   "description": "A home AI pack — the OmniRoute and 9router gateways, plus dsh — supervised by home-hosted.",
   "type": "module",
-  "packageManager": "pnpm@12.30.1",
+  "packageManager": "pnpm@12.31.0",
   "engines": {
     "node": "^24.22.3 || >=26.13.1 <27"
   },
   "scripts": {
     "cli": "home-hosted --home ./state --project .",
     "up": "home-hosted --home ./state --project . up",
-    "down": "home-hosted --home ./state --project . down",
+    "start": "home-hosted --home ./state --project . up --foreground",
     "status": "home-hosted --home ./state --project . status",
     "restart": "home-hosted --home ./state --project . restart",
-    "start": "home-hosted --home ./state --project . up --foreground",
-    "postinstall": "node scripts/patch-9router.js && node scripts/patch-9router.js --check",
-    "test": "node --test scripts/patches/*.test.cjs scripts/patches/*.test.js && node scripts/patch-9router.js --check"
+    "down": "home-hosted --home ./state --project . down",
+    "postinstall": "node scripts/patch-9router.js",
+    "test": "node --test scripts/9router/ && node scripts/patch-9router.js --check"
   },
   "dependencies": {
     "9router": "0.6.5",
-    "@deepseek-ai/dsh": "0.3.0-rc.4",
+    "@deepseek-ai/dsh": "0.3.0-rc.5",
     "home-hosted": "0.24.9",
-    "omniroute": "3.8.55"
+    "omniroute": "3.8.56"
   }
 }

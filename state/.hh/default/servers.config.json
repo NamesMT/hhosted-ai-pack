@@ -19,32 +19,18 @@
         "--log"
       ],
       "port": 4397,
-      "bind": "lan",
+      "bind": "local",
       "autostart": true,
-      "env": {
-        "PORT": "{port}",
-        "HOSTNAME": "{host}"
-      },
       "dataEnvs": {
         "DATA_DIR": "{projectDir}/data/.9router"
       },
       "stop": {
-        "killGroup": true,
         "graceMs": 8000,
         "killPortHolders": true
       },
       "health": {
-        "enabled": true,
-        "unhealthyThreshold": 3,
-        "forceRestartAfterMs": 120000,
-        "startTimeoutMs": 300000
-      },
-      "restart": {
-        "enabled": true,
-        "maxRetries": 3,
-        "baseDelayMs": 1000,
-        "factor": 2,
-        "maxDelayMs": 30000
+        "startTimeoutMs": 300000,
+        "forceRestartAfterMs": 120000
       },
       "onPortConflict": "follow"
     },
@@ -60,7 +46,7 @@
         "--log"
       ],
       "port": 4367,
-      "bind": "lan",
+      "bind": "local",
       "autostart": true,
       "env": {
         "OMNIROUTE_SERVER_HOST": "{host}"
@@ -69,22 +55,12 @@
         "DATA_DIR": "{projectDir}/data/.omniroute"
       },
       "stop": {
-        "killGroup": true,
         "graceMs": 8000,
         "killPortHolders": true
       },
       "health": {
-        "enabled": true,
-        "unhealthyThreshold": 3,
-        "forceRestartAfterMs": 120000,
-        "startTimeoutMs": 300000
-      },
-      "restart": {
-        "enabled": true,
-        "maxRetries": 3,
-        "baseDelayMs": 1000,
-        "factor": 2,
-        "maxDelayMs": 30000
+        "startTimeoutMs": 300000,
+        "forceRestartAfterMs": 120000
       },
       "onPortConflict": "follow"
     },
@@ -111,13 +87,11 @@
         "DSH_HOME": "{projectDir}/data/.dsh"
       },
       "health": {
-        "enabled": true,
         "intervalMs": 10000,
         "timeoutMs": 4000,
         "startTimeoutMs": 120000
       },
       "stop": {
-        "killGroup": true,
         "graceMs": 8000,
         "killPortHolders": true
       },

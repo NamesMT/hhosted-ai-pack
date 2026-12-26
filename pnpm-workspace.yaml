@@ -18,6 +18,6 @@ allowBuilds:
   # no functional install steps: a no-op echo, and nothing at all
   '@google/genai': false
   protobufjs: false
+# Released together with this pack, so usually newer than pnpm's waiting time.
 minimumReleaseAgeExclude:
-  - home-hosted@0.24.9
-  - '@deepseek-ai/dsh*@0.3.0-rc.4'
+  - home-hosted

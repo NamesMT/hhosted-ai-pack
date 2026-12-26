@@ -1,0 +1,31 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - uses: pnpm/action-setup@v6
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - name: Every server answers
+        run: |
+          pnpm run up
+          for port in 4397 4367 4374; do
+            timeout 300 sh -c "until curl -s -o /dev/null http://127.0.0.1:$port/; do sleep 2; done" \
+              || { echo "nothing answers on $port"; pnpm run cli ls; tail -n 40 state/.hh/default/.logs/*.log; exit 1; }
+          done
+          pnpm run cli ls
+          pnpm run down

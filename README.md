@@ -1,61 +1,65 @@
 # Home AI pack
 
-Run [OmniRoute](https://github.com/diegosouzapw/OmniRoute), [9router](https://github.com/decolua/9router) and [dsh](https://www.npmjs.com/package/@deepseek-ai/dsh) from one [home-hosted](https://github.com/NamesMT/home-hosted) panel. Requires Node `^24.22.3 || >=26.13.1 <27` and pnpm.
+[9router](https://github.com/decolua/9router), [OmniRoute](https://github.com/diegosouzapw/OmniRoute) and [dsh](https://www.npmjs.com/package/@deepseek-ai/dsh), kept running by one [home-hosted](https://github.com/NamesMT/home-hosted) panel. Everything they store stays in this folder.
+
+Needs Node `^24.22.3 || >=26.13.1 <27` and pnpm.
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm run up
+pnpm run status      # the panel's address and first-run sign-in
 ```
 
-Open [the panel](http://127.0.0.1:4399) with the first-run credentials from `pnpm run status`. Change the secret in **Global settings → Accounts**. For dsh, open its token URL from the server log for default authentication.
+| | Address | Stored in |
+| --- | --- | --- |
+| home-hosted | <http://127.0.0.1:4399> | `state/.hh` |
+| 9router | <http://127.0.0.1:4397> | `data/.9router` |
+| OmniRoute | <http://127.0.0.1:4367> | `data/.omniroute` |
+| dsh | <http://127.0.0.1:4374> | `data/.dsh` |
 
-| Service | Port | Access | State |
-| --- | ---: | --- | --- |
-| home-hosted | 4399 | Local | `state/.hh` |
-| OmniRoute | 4367 | LAN | `data/.omniroute` |
-| 9router | 4397 | LAN | `data/.9router` |
-| dsh | 4374 | Local | `data/.dsh` |
+Then change the panel's secret in **Global settings → Accounts**, and each gateway's password on its own page. dsh asks for a token: open the address it prints in its log (`pnpm run cli logs dsh`).
 
-**Both gateways listen on the LAN by default.** On an untrusted network, use `pnpm run up --no-autostart` for first setup. Set both gateways to **Local** before starting them. Configure dashboard credentials and API keys before sharing access.
+## Use it from other devices
+
+Everything answers on this machine only until you choose otherwise. Set the gateway's own password and API keys first, then either:
+
+- **Open its port to your network:** `pnpm run cli edit 9router --set bind=lan`, then `pnpm run cli restart 9router`.
+- **Give it a hostname with HTTPS** in the panel's **Reverse Proxy**. A route can [ask for a sign-in](https://github.com/NamesMT/home-hosted/blob/main/docs/REVERSE_PROXY.md#who-may-open-an-app) before anyone reaches the app. A program calling the API cannot sign in, so let its network in instead.
 
 ## Everyday commands
 
 ```sh
-pnpm start                    # foreground, instead of detached up
-pnpm run status
-pnpm run restart              # whole panel
-pnpm run down
-pnpm run cli start dsh        # one server
-pnpm run cli stop dsh
+pnpm run down                  # stop everything
+pnpm run restart               # the panel and its servers
+pnpm start                     # in this terminal instead of the background
+pnpm run cli stop omniroute    # one server
+pnpm run cli edit omniroute --set autostart=false
 pnpm run cli logs 9router
-pnpm run cli backup create
+pnpm run cli backup create     # settings and all data folders
 ```
 
-`pnpm run cli` uses the installed [CLI](https://github.com/NamesMT/home-hosted/blob/main/docs/CLI.md) with this checkout as the project and `./state` as its home. Server definitions live in [servers.config.json](state/.hh/default/servers.config.json). Keep credentials out of tracked settings. The panel includes each server's data directory in backups through `dataEnvs`.
+`pnpm run cli` is the whole [home-hosted CLI](https://github.com/NamesMT/home-hosted/blob/main/docs/CLI.md) for this folder. The servers are defined in [servers.config.json](state/.hh/default/servers.config.json).
 
-## Run alongside a global panel
+**Start with the computer:** `pnpm run down`, then `pnpm run cli service install`. Uninstall the service before you move the folder.
 
-Each home gets its own service. The default home uses `home-hosted`. This checkout gets `home-hosted-<8 hex>` based on its home path. Give each panel and server a free port, especially when cloning this pack twice.
+**Next to another panel or a second copy of this pack:** give each panel and server its own port.
+
+## Update
 
 ```sh
-pnpm run cli service install --print   # preview only
-pnpm run down                          # stop a manually started panel
-pnpm run cli service install
-pnpm run cli service status
+git pull
+pnpm install --frozen-lockfile
+pnpm run restart
 ```
 
-Services installed with home-hosted 0.23.1 or later follow this checkout’s dependency link on each start. Run `pnpm install --frozen-lockfile` after pulling updates.
+Read [home-hosted's upgrade notes](https://github.com/NamesMT/home-hosted/releases) if the panel's version changed. Do not update 9router from its own dashboard: that button is switched off, because it would replace the patched copy.
 
-**Upgrading an older service?** Run `pnpm run cli service uninstall` and `pnpm run cli service install` once after updating. If you move the checkout, uninstall the service before moving and install it again at the new location.
+## What the pack changes in 9router
 
-## 9router maintenance
+`pnpm install` patches the pinned 9router and fails if a patch no longer fits. The reasons are in [patches.js](scripts/9router/patches.js).
 
-The pack pins 9router because it patches bundled JavaScript. Install applies and verifies the changes. Run `pnpm test` to check the regression fixtures and the installed build. Use `pnpm run postinstall` to reapply the patches.
+- **Keys:** test ten at once, select the failed ones, and delete a selection together. New keys go last.
+- **Requests:** an account problem moves on to the next key. Mistral, Groq and Cerebras are not sent fields they refuse. `deepseek-v4p1` accepts images.
+- **Processes:** 9router no longer kills other programs. It used to stop anything that looked like itself, such as another copy, a Next.js server or the panel.
 
-- **Providers** — append new keys, select failed connections, test ten at a time and batch-delete selected keys.
-- **Requests** — handle DeepSeek vision aliases, rotate keys on account failures, respect provider reasoning limits and strip unsupported Mistral fields.
-- **Process safety** — restrict stale-process cleanup and avoid killing clients connected to the server port.
-
-When upgrading, verify the installed bundle even when the fixture tests pass. Derive the database module ID with `resolveDbModuleId` and the route's NextResponse binding from its actual usage, not its require order. A stale ID can break the entire provider route.
-
-Regenerate fixtures from pristine npm tarballs, never a postinstall-patched `node_modules` tree. If a release contains multiple reasoning injectors or base transports, verification must cover every copy. The process-safety patch remains local while [upstream PR #4294](https://github.com/decolua/9router/pull/4294) is unmerged.
+To move to a new 9router: change the version in `package.json`, run `pnpm install`, fix or drop the patches it names, then `pnpm test`. The tests run the installed code before and after patching.
