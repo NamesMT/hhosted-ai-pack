@@ -114,15 +114,23 @@ export const PATCHES = [
       router.edit('cli.js', source =>
         replace(source, 'the folder of recorded pids', /function getAppDataDir\(\) \{/g, all => `${all}\n  if (process.env.DATA_DIR) return process.env.DATA_DIR;`, 1))
       router.edit('cli.js', source =>
+        replace(source, 'the kills behind the start', /setImmediate\(\(\) => \{\n(?:\s+try \{ kill\w+\(.*\); \} catch \{\}\n)+\s+\}\);/g, () => '', 1))
+      router.edit('cli.js', source =>
         replace(source, 'the start-up kills', /function (?:killAllAppProcesses\(\)|killProcessOnPort\(port\)) \{/g, all => `${all}\n  return Promise.resolve();`, 2))
       router.edit(router.find('ProcessId,CommandLine', 'server'), source =>
-        replace(source, 'the dashboard\'s kills', shape`function\(\)\{let $n=\[\];(?=if\("win32"===process\.platform\)\{try\{\(0,$n\.execSync\)\()`, (all, pids) => `${all}return ${pids};`, 1))
+        replace(source, 'the dashboard\'s kills', shape`async function $n\(\)\{(?=!function\(\)\{try\{let $n=$n\(\)\.join\("win32"===process\.platform\?)`, all => `${all}return;`, 1))
+      // Whatever cloudflared serves the port it is about to use, which when it resumes a tunnel is always 20128.
+      router.edit(router.find('pkill -f "cloudflared', 'server'), source =>
+        replace(source, 'the kill of other tunnels', shape`(process\.kill\($n\)\}catch\($n\)\{\}$n\(\)\}if\()$n(?=\)try\{if\($n\)\{let $n=\`Get-CimInstance)`, (_, start) => `${start}!1`, 1))
     },
   },
   {
-    // It would install an unpatched 9router globally and start that one instead.
+    // "Update now" tells the user to install 9router globally, unpatched, and shuts this one down. The older
+    // route behind it still installs that copy and starts it instead of this one.
     name: 'no self-update',
     apply(router) {
+      router.edit('app/.next-cli-build/server/app/api/version/route.js', source =>
+        replace(source, 'the version route', shape`(latestVersion:$n,hasUpdate:)$n(?=\}\))`, (_, start) => `${start}!1`, 1))
       router.edit('app/.next-cli-build/server/app/api/version/update/route.js', source =>
         replace(source, 'the update route', shape`async function $n\(\)\{(?=try\{await \(0,$n\.$n\)\(\)\}catch\{\}return\(0,$n\.$n\)\(\),($n)\.NextResponse)`, (all, ...names) => `${all}return ${names[5]}.NextResponse.json({success:!1,error:"This 9router belongs to a pack: update the pack instead."},{status:409});`, 1))
     },

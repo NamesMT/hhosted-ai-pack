@@ -27,8 +27,25 @@ export function replace(source, what, pattern, rewrite, count) {
 }
 
 /**
+ * Puts a copy of `source` at `target`, permissions included, with `content` if given. Always a new file, and
+ * never half of one: pnpm hard-links packages from its store, which must stay intact.
+ *
+ * @param {string} target
+ * @param {string} source
+ * @param {string} [content]
+ */
+function replaceFile(target, source, content) {
+  const temporary = `${target}.${process.pid}`
+  fs.copyFileSync(source, temporary)
+  if (content !== undefined)
+    fs.writeFileSync(temporary, content)
+  fs.renameSync(temporary, target)
+}
+
+/**
  * An installed 9router. The first write to a file keeps its original in `.pristine-<version>`, and patches
- * always start from the originals: none has to recognise its own work, and an edited patch applies cleanly.
+ * always start from the originals: none has to recognise its own work, an edited patch applies cleanly, and
+ * a file no patch touches any more goes back to what it was.
  */
 export class Router {
   /** @type {Map<string, string>} */
@@ -90,9 +107,19 @@ export class Router {
     }
   }
 
+  /** What a file has to contain. @param {string} file */
+  #wanted(file) {
+    return this.staged.get(file) ?? this.original(file)
+  }
+
   /** Files whose installed content is not what the patches make of them. */
   pending() {
-    return [...this.staged.keys()].filter(file => fs.readFileSync(path.join(this.dir, file), 'utf8') !== this.staged.get(file))
+    const kept = fs.existsSync(this.pristine) ? fs.readdirSync(this.pristine, { recursive: true, encoding: 'utf8' }) : []
+    const files = new Set([...this.staged.keys(), ...kept.map(file => file.replaceAll(path.sep, '/'))])
+    return [...files].filter((file) => {
+      const target = path.join(this.dir, file)
+      return fs.statSync(target, { throwIfNoEntry: false })?.isFile() && fs.readFileSync(target, 'utf8') !== this.#wanted(file)
+    })
   }
 
   write() {
@@ -102,12 +129,9 @@ export class Router {
       const kept = path.join(this.pristine, file)
       if (!fs.existsSync(kept)) {
         fs.mkdirSync(path.dirname(kept), { recursive: true })
-        fs.copyFileSync(target, kept)
+        replaceFile(kept, target)
       }
-      // A new file, not new content: pnpm hard-links packages from its store, which must stay intact.
-      const temporary = `${target}.${process.pid}`
-      fs.writeFileSync(temporary, /** @type {string} */ (this.staged.get(file)))
-      fs.renameSync(temporary, target)
+      replaceFile(target, kept, this.#wanted(file))
     }
     return files
   }

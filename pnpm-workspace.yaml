@@ -1,5 +1,6 @@
 allowBuilds:
-  9router: true
+  # it fills ~/.9router; the launcher does the same in DATA_DIR at the first start
+  9router: false
   # dsh needs these at runtime: a spawn helper, a native FFI prebuild and the terminal module
   '@deepseek-ai/dsh-subprocess-local': true
   koffi: true

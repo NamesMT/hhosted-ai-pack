@@ -35,7 +35,7 @@ pnpm start                     # in this terminal instead of the background
 pnpm run cli stop omniroute    # one server
 pnpm run cli edit omniroute --set autostart=false
 pnpm run cli logs 9router
-pnpm run cli backup create     # settings and all data folders
+pnpm run cli backup create --all   # settings and all data folders
 ```
 
 `pnpm run cli` is the whole [home-hosted CLI](https://github.com/NamesMT/home-hosted/blob/main/docs/CLI.md) for this folder. The servers are defined in [servers.config.json](state/.hh/default/servers.config.json).
@@ -52,7 +52,7 @@ pnpm install --frozen-lockfile
 pnpm run restart
 ```
 
-Read [home-hosted's upgrade notes](https://github.com/NamesMT/home-hosted/releases) if the panel's version changed. Do not update 9router from its own dashboard: that button is switched off, because it would replace the patched copy.
+Read [home-hosted's upgrade notes](https://github.com/NamesMT/home-hosted/releases) if the panel's version changed. 9router and its dashboard no longer offer their own update: it would install an unpatched copy elsewhere.
 
 ## What the pack changes in 9router
 
@@ -60,6 +60,6 @@ Read [home-hosted's upgrade notes](https://github.com/NamesMT/home-hosted/releas
 
 - **Keys:** test ten at once, select the failed ones, and delete a selection together. New keys go last.
 - **Requests:** an account problem moves on to the next key. Mistral, Groq and Cerebras are not sent fields they refuse. `deepseek-v4p1` accepts images.
-- **Processes:** 9router no longer kills other programs. It used to stop anything that looked like itself, such as another copy, a Next.js server or the panel.
+- **Processes:** 9router no longer looks for programs to kill; it stops only what it recorded as its own. It used to stop anything that looked like itself, such as another copy, a Next.js server or the panel.
 
 To move to a new 9router: change the version in `package.json`, run `pnpm install`, fix or drop the patches it names, then `pnpm test`. The tests run the installed code before and after patching.

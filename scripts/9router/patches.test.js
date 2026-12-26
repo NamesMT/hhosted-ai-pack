@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { describe, test } from 'node:test'
 import vm from 'node:vm'
 import { testTogether } from './injected.js'
@@ -101,7 +102,9 @@ test('deepseek-v4p1 reads images', () => {
 
 test('a key added without a priority leaves it to the store', () => {
   const [page, route] = [...applied('new keys go last').staged.values()]
-  assert.doesNotMatch(page, /priority:1\b/)
+  assert.match(page, /priority:"",proxyPoolId:/)
+  assert.match(page, /priority:Number\.parseInt\([\w$]+\.target\.value\)\|\|""/)
+  assert.match(page, /name:[\w$]+\.name,testStatus/)
   assert.match(route, /priority:[\w$]+,globalPriority/)
 })
 
@@ -120,6 +123,14 @@ describe('many keys at once', () => {
     const { connections, stop, setRunning, setStopping, setCurrent, setResults, setSummary } = seen
     const own = page.slice(page.indexOf('onClick:async()=>{if(', start))
     assert.ok(own.includes(`0===${connections}.length)`) && new RegExp(`${stop}\\.current=!1,${setRunning}\\(!0\\),${setStopping}\\(!1\\),${setCurrent}\\(null\\),${setResults}\\(\\w+\\),${setSummary}\\(\\{total:`).test(own))
+  })
+
+  test('Select Errors takes the keys that failed', () => {
+    const [, select, keys] = /onClick:\(\)=>([\w$]+)\(([\w$]+)\.filter\(key=>[^)]*\)\.map\(key=>key\.id\)\)/.exec(page)
+    const handler = page.slice(page.indexOf('()=>', page.indexOf('icon:"error"')), page.indexOf(',children:"Select Errors"'))
+    let selected
+    new Function(select, keys, `(${handler})()`)((ids) => { selected = ids }, [{ id: 'a', testStatus: 'active' }, { id: 'b', testStatus: 'error' }, { id: 'c' }])
+    assert.deepEqual(selected, ['b'])
   })
 
   test('deletes together and counts what failed', async () => {
@@ -178,27 +189,85 @@ describe('many keys at once', () => {
   })
 })
 
-test('nothing 9router starts looks for processes to kill', async () => {
+describe('kills no other process', () => {
   const own = applied('kills no other process')
-  const forbidden = () => assert.fail('it ran a command')
-  const cli = own.staged.get('cli.js')
-  assert.doesNotMatch(cli, /= stopRecordedInstance\(/)
-  assert.equal(vm.runInNewContext(`(${block(cli, 'function getAppDataDir(')})()`, { process: { env: { DATA_DIR: '/own' } } }), '/own')
-  for (const [name, call] of [['killAllAppProcesses', '()'], ['killProcessOnPort', '(1)']])
-    await vm.runInNewContext(`(${block(cli, `function ${name}(`)})${call}`, { Promise, execSync: forbidden })
-  assert.equal(own.staged.size, 3)
-  for (const [file, source] of own.staged) {
-    if (file === 'cli.js')
-      continue
-    const [, name] = /=(function\(\)\{let ([\w$]+)=\[\];return \2;)/.exec(source)
-    assert.deepEqual(vm.runInNewContext(`(${block(source, name)})().length`, { process: { platform: 'linux' } }), 0, file)
-  }
+
+  test('when it starts, even on a port in use', async () => {
+    const start = async (source) => {
+      const kills = []
+      const kill = name => () => (kills.push(name), [])
+      const context = {
+        Promise,
+        PROCESS_EXIT_WAIT_MS: 0,
+        launcherPidFile: '',
+        fs: { unlinkSync() {} },
+        setImmediate: run => run(),
+        execSync: kill('execSync'),
+        isPortInUse: async () => true,
+        waitForPidsExit: async () => {},
+        readPidRecord: () => ({}),
+      }
+      for (const name of ['stopRecordedInstance', 'killProxyByPidFile', 'killTunnelByPidFile', 'killCloudflaredByAppPort']) context[name] = kill(name)
+      // Their own code starts with the return; the shipped code would really look for processes.
+      for (const name of ['killAllAppProcesses', 'killProcessOnPort']) context[name] = /^function \w+\(\w*\) \{\n {2}return Promise\.resolve\(\);/.test(block(source, `function ${name}(`)) ? async () => {} : kill(name)
+      await vm.runInNewContext(`(${block(source, 'async function stopPreviousInstance(')})(1)`, context)
+      return kills
+    }
+    assert.equal((await start(own.original('cli.js'))).length, 6, 'still needed')
+    assert.deepEqual(await start(own.staged.get('cli.js')), [])
+  })
+
+  test('when the dashboard shuts it down', async () => {
+    const shutDown = async (source) => {
+      const text = block(source, source.search(/async function [\w$]+\(\)\{(?:return;)?!function\(\)\{try\{/))
+      const module = pattern => pattern.exec(text)[1]
+      const commands = []
+      const fakes = {
+        [module(/\(0,([\w$]+)\.execSync\)/)]: { execSync: (command) => { commands.push(command); return command.startsWith('ps') ? 'mt 4242 next-server' : '' } },
+        [module(/([\w$]+)\(\)\.join/)]: () => path,
+        [module(/([\w$]+)\(\)\.existsSync/)]: () => ({ existsSync: () => true, readFileSync: () => '4343', unlinkSync() {} }),
+        [module(/([\w$]+)\(\)\.homedir/)]: () => ({ homedir: () => '/home/me' }),
+      }
+      await vm.runInNewContext(`(${text})()`, { ...fakes, Promise, setTimeout: run => run(), process: { platform: 'linux', pid: 1, env: {}, kill: () => commands.push('kill') } })
+      return commands
+    }
+    const routes = [...own.staged].filter(([file]) => file.includes('/api/version/'))
+    assert.equal(routes.length, 2)
+    for (const [file, patched] of routes) {
+      const before = await shutDown(own.original(file))
+      assert.ok(before.some(command => command.includes('4242')) && before.some(command => command.includes('4343')), `${file}: still needed`)
+      assert.deepEqual(await shutDown(patched), [], file)
+    }
+  })
+
+  test('when it starts or resumes its tunnel', () => {
+    const [[file, patched]] = [...own.staged].filter(([, source]) => source.includes('pkill -f "cloudflared'))
+    const stop = (source) => {
+      const text = block(source, source.lastIndexOf('function ', source.indexOf('Get-CimInstance Win32_Process -Filter')))
+      const name = pattern => pattern.exec(text)[1]
+      const commands = []
+      vm.runInNewContext(`(${text})(20128)`, {
+        [name(/\(0,([\w$]+)\.execSync\)/)]: { execSync: command => commands.push(command) },
+        [name(/,([\w$]+)\)\{try\{\1\.kill\(\)/)]: null,
+        [name(/let [\w$]+=([\w$]+)\(\);/)]: () => null,
+        [name(/if\(([\w$]+)\)\{let [\w$]+=`Get-CimInstance/)]: false,
+      })
+      return commands
+    }
+    assert.equal(stop(own.original(file)).length, 1, 'still needed')
+    assert.deepEqual(stop(patched), [])
+  })
+
+  test('its recorded pids are its own, not those of every installation', () => {
+    assert.equal(vm.runInNewContext(`(${block(own.staged.get('cli.js'), 'function getAppDataDir(')})()`, { process: { env: { DATA_DIR: '/own' } } }), '/own')
+  })
 })
 
-test('the Update button answers without installing anything', async () => {
-  const source = [...applied('no self-update').staged.values()][0]
-  const [text, response] = /async function [\w$]+\(\)\{return ([\w$]+)\.NextResponse/.exec(source)
-  const answer = await vm.runInNewContext(`(${block(source, text)})()`, { [response]: { NextResponse: { json: (body, init) => ({ ...body, ...init }) } } })
+test('no update is offered, and the route that installs one refuses', async () => {
+  const [version, update] = applied('no self-update').staged.values()
+  assert.match(version, /\.json\(\{currentVersion:[\w$]+,latestVersion:[\w$]+,hasUpdate:!1\}\)/)
+  const [text, response] = /async function [\w$]+\(\)\{return ([\w$]+)\.NextResponse/.exec(update)
+  const answer = await vm.runInNewContext(`(${block(update, text)})()`, { [response]: { NextResponse: { json: (body, init) => ({ ...body, ...init }) } } })
   assert.equal(answer.status, 409)
 })
 
@@ -215,6 +284,7 @@ test('writes new files, keeps the originals, and notices a file that lost its pa
   for (const file of full.staged.keys()) put(file, router.original(file))
   // As pnpm does: the same file is also in its store.
   fs.linkSync(path.join(dir, 'cli.js'), path.join(dir, 'stored.js'))
+  fs.chmodSync(path.join(dir, 'cli.js'), 0o755)
 
   const run = () => {
     const own = new Router(dir)
@@ -224,8 +294,15 @@ test('writes new files, keeps the originals, and notices a file that lost its pa
   assert.equal(run().write().length, full.staged.size)
   assert.equal(fs.readFileSync(path.join(dir, 'stored.js'), 'utf8'), router.original('cli.js'))
   assert.deepEqual(run().pending(), [])
+  if (process.platform !== 'win32')
+    assert.equal(fs.statSync(path.join(dir, 'cli.js')).mode & 0o777, 0o755)
   put('cli.js', router.original('cli.js'))
   assert.deepEqual(run().write(), ['cli.js'])
+
+  // A patch that was dropped: its files go back.
+  assert.equal(new Router(dir).write().length, full.staged.size)
+  assert.equal(fs.readFileSync(path.join(dir, 'cli.js'), 'utf8'), router.original('cli.js'))
+  assert.deepEqual(new Router(dir).pending(), [])
 
   const moved = new Router(dir)
   fs.writeFileSync(path.join(moved.pristine, 'cli.js'), 'reshaped')
