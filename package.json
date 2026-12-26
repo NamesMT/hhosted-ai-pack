@@ -21,7 +21,7 @@
   "dependencies": {
     "9router": "0.6.5",
     "@deepseek-ai/dsh": "0.3.0-rc.5",
-    "home-hosted": "0.30.0",
+    "home-hosted": "0.30.2",
     "omniroute": "3.8.56"
   }
 }
